@@ -1067,7 +1067,8 @@ void saveAssignments()
         f->mkdir(0, kSynthsDir);
 
     char text[euclid::kChannels * (kNameLength + 16) + 64];
-    int n = snprintf(text, sizeof(text), "# EUCLID: which synth each channel edits\n");
+    // (2): Device 0 follows the channel's MIDI channel.
+    int n = snprintf(text, sizeof(text), "# EUCLID: which synth each channel edits (2)\n");
     for (uint8_t ch = 0; ch < euclid::kChannels; ch++)
     {
         if (channels[ch].slot < 0)
@@ -1224,6 +1225,9 @@ void loadAssignments()
     if (got < 0)
         return;
     text[got] = 0;
+    // Files from before (2): a synth whose definition follows the MIDI
+    // channel for its Device starts doing so.
+    const bool followsKnown = strstr(text, "edits (2)") != nullptr;
 
     char* line = text;
     while (line && *line)
@@ -1251,9 +1255,17 @@ void loadAssignments()
         {
             while (*q == ' ')
                 q++;
+            // The file's name, which may have spaces in it ("SEQTRAK
+            // Drum.syn"): up to and with its .syn.
+            const char* end = strstr(q, ".syn");
             size_t n = 0;
-            while (*q && *q != ' ' && *q != '\r' && n + 1 < sizeof(name))
-                name[n++] = *q++;
+            if (end != nullptr)
+            {
+                end += 4;
+                while (q < end && n + 1 < sizeof(name))
+                    name[n++] = *q++;
+                q = end;
+            }
             name[n] = 0;
             ok = n > 0;
             number(dev);
@@ -1266,7 +1278,9 @@ void loadAssignments()
             for (int i = 0; i < fileCount; i++)
                 if (strcmp(fileNames[i], name) == 0 && assign(static_cast<uint8_t>(ch - 1), i))
                 {
-                    setDevice(static_cast<uint8_t>(ch - 1), static_cast<uint8_t>(dev));
+                    const Definition* d = definition(static_cast<uint8_t>(ch - 1));
+                    const bool follow = !followsKnown && d != nullptr && d->device == 0;
+                    setDevice(static_cast<uint8_t>(ch - 1), static_cast<uint8_t>(follow ? 0 : dev));
                     setPorts(static_cast<uint8_t>(ch - 1), static_cast<uint8_t>(prt));
                     if (prtNo >= 0)
                         setPart(static_cast<uint8_t>(ch - 1), static_cast<uint8_t>(prtNo));
