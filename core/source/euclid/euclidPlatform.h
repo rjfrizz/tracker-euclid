@@ -48,7 +48,9 @@ bool editedSinceSlot();
 namespace euclidScenes
 {
 constexpr uint8_t kScenes = 4;
-bool save(uint8_t scene);   // 0-3
+// withProgression: the scene keeps the progression playing (or none), and
+// launching it brings that back (saved from the Perform page).
+bool save(uint8_t scene, bool withProgression = false); // 0-3
 bool recall(uint8_t scene); // false if the scene is empty
 bool has(uint8_t scene);
 bool returnHome(); // false if no scene was playing

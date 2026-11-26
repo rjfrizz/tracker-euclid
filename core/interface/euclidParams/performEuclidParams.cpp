@@ -18,6 +18,9 @@
 //     on its beat, round and round (off: back to the key it started in).
 //     Built-in ones, and four of your own to edit (editing a built-in one
 //     copies it to the first empty one of yours); the pads jump to a chord.
+//     Voicing: lines transposed with each chord, or kept where they are and
+//     moved to its nearest notes (Smooth, Chord tones). Pitch lanes can be
+//     off while it plays. Rec + a scene key here saves the scene with it.
 
 #include "euclidParams/euclidParams.h"
 
@@ -51,10 +54,12 @@ const char* const kArpRows[] = { "Arp", "Direction" };
 const char* const kScaleRows[] = { "Scale", "Direction" };
 const char* const kChordRows[] = { "Chord", "Type", "Inversion" };
 const char* const kPulsesRows[] = { "Pulses", "Add" };
-const char* const kProgRows[] = { "Progression", "Pick", "Chords", "Chord", "Root", "Type", "Beats", "Chords used" };
+const char* const kProgRows[] = { "Progression", "Pick", "Chords",  "Chord",       "Root",       "Type",
+                                   "Beats",       "Chords used", "Voicing", "Pitch lanes", "To a scene" };
+const char* const kVoicingNames[] = { "Transpose", "Smooth", "Chord tones" };
 const char* const* const kRows[toolCount] = { kFreezeRows, kWalkRows, kArpRows, kScaleRows,
                                               kChordRows,  kPulsesRows, kProgRows };
-const uint8_t kRowCounts[toolCount] = { 5, 1, 2, 2, 3, 2, 8 };
+const uint8_t kRowCounts[toolCount] = { 5, 1, 2, 2, 3, 2, 11 };
 // Every tool's tab ends with a row a channel: whether it takes that one.
 bool hasChannelRows(uint8_t tool)
 {
@@ -305,6 +310,16 @@ void cEuclidParams::changePerform(int16_t delta)
                 }
                 else if (row == 2)
                     showMessage("Pads jump to a chord while it plays");
+                else if (row == 8)
+                {
+                    const int v = clampInt(static_cast<int>(euclidEngine.getProgressionVoicing()) + dir, 0,
+                                           static_cast<int>(euclid::ProgVoicing::count) - 1);
+                    euclidEngine.setProgressionVoicing(static_cast<euclid::ProgVoicing>(v));
+                }
+                else if (row == 9)
+                    euclidEngine.setProgressionMutesLanes(dir > 0);
+                else if (row == 10)
+                    showMessage("Rec + a scene key saves it with the progression");
                 else if (row == 3)
                 {
                     const euclid::Progression& p = progAt(performProg);
@@ -477,6 +492,9 @@ void cEuclidParams::refreshPerform()
             else
                 for (uint8_t r = 3; r < 8; r++)
                     snprintf(performText[r], tn, "-");
+            snprintf(performText[8], tn, "%s", kVoicingNames[static_cast<int>(euclidEngine.getProgressionVoicing()) % 3]);
+            snprintf(performText[9], tn, "%s", euclidEngine.getProgressionMutesLanes() ? "Off while it plays" : "Play");
+            snprintf(performText[10], tn, "Rec + a scene key");
             lastPerformProg = playing;
             lastPerformProgSlot = at;
             break;

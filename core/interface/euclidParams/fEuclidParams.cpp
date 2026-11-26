@@ -1727,8 +1727,12 @@ static void functScene(uint8_t button)
     {
         EP->recCommittedChannel = true; // Rec was for this, not a commit
         bool replaced = euclidScenes::has(scene);
-        euclidScenes::save(scene);
-        snprintf(text, sizeof(text), "%s Scene %c", replaced ? "Saved over" : "Saved", letter);
+        // On the Perform page a scene keeps the progression too.
+        const bool withProgression = EP->view == cEuclidParams::View::perform;
+        euclidScenes::save(scene, withProgression);
+        snprintf(text, sizeof(text), "%s Scene %c%s", replaced ? "Saved over" : "Saved", letter,
+                 withProgression ? (euclidEngine.isProgressing() ? " with the progression" : ", no progression")
+                                 : "");
         EP->showMessage(text);
         return;
     }

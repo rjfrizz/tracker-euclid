@@ -1403,6 +1403,7 @@ static void testProgression()
     e.setNotes(0, &n, 1);
     Progression gospel = progressionPreset(1); // I IV, 4 beats each
     CHECK(std::string(gospel.name) == "Gospel I-IV" && gospel.count == 2);
+    e.setProgressionVoicing(ProgVoicing::transpose); // the line moves with each root
     reset();
     e.start();
     e.startProgression(gospel);
@@ -1466,6 +1467,55 @@ static void testOwnKeyIgnoresOverrides()
     run(e, 10);
     e.stop();
     CHECK(playedNotes().size() == 3);
+}
+
+// Voicing: Smooth keeps a line where it is (a single note to the chord's
+// scale, a chord's voices to its tones), Chord tones puts every note on one;
+// pitch lanes can be off while a progression plays.
+static void testProgressionVoicing()
+{
+    auto heard = [](ProgVoicing v, std::vector<uint8_t> list, uint16_t tieMask, bool lanes) {
+        Engine e = makeSeqEngine(Key{0, 2}, list); // C major
+        Rhythm r;
+        r.steps = 4;
+        r.pulses = 4;
+        e.setRhythm(0, r);
+        e.setNotes(0, list.data(), static_cast<uint8_t>(list.size()), tieMask);
+        Expression x = e.getExpression(0);
+        x.shift.on = true;
+        x.shift.length = 1;
+        x.shift.step[0] = 2; // a pitch lane: +2
+        e.setExpression(0, x);
+        e.setProgressionVoicing(v);
+        e.setProgressionMutesLanes(!lanes);
+        Progression p;
+        p.count = 1;
+        p.slot[0].root = 7; // G7 (Mixolydian)
+        p.slot[0].scale = 9;
+        p.slot[0].beats = 4;
+        reset();
+        e.start();
+        e.startProgression(p);
+        run(e, 10);
+        e.stop();
+        std::set<uint8_t> got;
+        for (auto& ev : events)
+            if (ev.on)
+                got.insert(ev.note);
+        return got;
+    };
+    // A single E (64), lanes off: Transpose moves it down to the G's B (59,
+    // the shorter way round);
+    // Smooth keeps E (it's in G Mixolydian); Chord tones moves it to the
+    // nearest of G B D F: F (65).
+    CHECK(heard(ProgVoicing::transpose, { 64 }, 0, false) == std::set<uint8_t>({ 59 }));
+    CHECK(heard(ProgVoicing::smooth, { 64 }, 0, false) == std::set<uint8_t>({ 64 }));
+    CHECK(heard(ProgVoicing::chordTones, { 64 }, 0, false) == std::set<uint8_t>({ 65 }));
+    // A C major chord (C E G) into G7, smoothly: B F G (each voice the least).
+    CHECK(heard(ProgVoicing::smooth, { 60, 64, 67 }, 0x06, false) == std::set<uint8_t>({ 59, 65, 67 }));
+    // With the pitch lane playing: E + 2 = F#, kept by Smooth's scale (F# isn't
+    // in G Mixolydian, but the lane comes after the voicing).
+    CHECK(heard(ProgVoicing::smooth, { 64 }, 0, true) == std::set<uint8_t>({ 66 }));
 }
 
 static void testNotePoolAndLastNotes()
@@ -1997,6 +2047,7 @@ int main()
     testOverrideMasks();
     testProgression();
     testOwnKeyIgnoresOverrides();
+    testProgressionVoicing();
     testNotePoolAndLastNotes();
     testShiftedNoteShown();
     testStepsByHand();

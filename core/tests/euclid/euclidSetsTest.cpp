@@ -185,6 +185,41 @@ static void toVersion3Layout(const uint8_t* v4, uint8_t* v3, uint8_t version)
         v3[kSetV3FileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
 }
 
+// A progression saved with a set (a scene from the Perform page): loading
+// it plays it; a version 11 file (no progression) leaves things alone.
+static void testSetProgression()
+{
+    Engine a = makeEngine();
+    fill(a);
+    Progression p = progressionPreset(1); // Gospel I-IV
+    a.setProgressionVoicing(ProgVoicing::chordTones);
+    a.setProgressionMutesLanes(true);
+    a.startProgression(p);
+    uint8_t buf[kSetFileSize];
+    CHECK(serializeSet(a, 0, buf, sizeof(buf), true) == kSetFileSize);
+    Engine b = makeEngine();
+    CHECK(deserializeSet(b, buf, sizeof(buf)));
+    CHECK(b.isProgressing() && b.getProgression().count == 2);
+    CHECK(std::string(b.getProgression().name) == "Gospel I-IV");
+    CHECK(b.getProgressionVoicing() == ProgVoicing::chordTones && b.getProgressionMutesLanes());
+    // Saved without one playing: loading stops the one that is.
+    a.stopProgression();
+    serializeSet(a, 0, buf, sizeof(buf), true);
+    CHECK(deserializeSet(b, buf, sizeof(buf)) && !b.isProgressing());
+    // Saved the usual way: loading leaves it be.
+    b.startProgression(p);
+    serializeSet(a, 0, buf, sizeof(buf));
+    CHECK(deserializeSet(b, buf, sizeof(buf)) && b.isProgressing());
+    // Version 11: the same without the progression's bytes.
+    uint8_t v11[kSetV11FileSize];
+    std::memcpy(v11, buf, kSetV11FileSize - 4);
+    v11[4] = 11;
+    uint32_t crc = crc32(v11, kSetV11FileSize - 4);
+    for (int i = 0; i < 4; i++)
+        v11[kSetV11FileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+    CHECK(deserializeSet(b, v11, sizeof(v11)) && b.isProgressing());
+}
+
 // A version 10 file: the same records without the Sample lane.
 static void testLoadsVersion10()
 {
@@ -460,7 +495,8 @@ static void testRoundTrip()
     fill(a);
     uint8_t buf[kSetFileSize];
     CHECK(serializeSet(a, 3, buf, sizeof(buf)) == kSetFileSize);
-    CHECK(kSetFileSize == 2980);
+    CHECK(kSetFileSize == 3052);
+    CHECK(kSetV11FileSize == 2980);
     CHECK(kSetV10FileSize == 2420);
     CHECK(kSetV9FileSize == 2356);
     CHECK(kSetV8FileSize == 1236);
@@ -549,6 +585,7 @@ int main()
     testLoadsVersion4();
     testLoadsVersion5();
     testProgressionsFile();
+    testSetProgression();
     testLoadsVersion10();
     testLoadsVersion7();
     testLoadsVersion6();

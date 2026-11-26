@@ -1136,7 +1136,9 @@ uint8_t scaleIntervals(const Key& key, uint8_t* intervals)
 
 uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
 {
-    const Key key = keyFor(c.expr, globalActive);
+    // Voiced by a progression: the line in its home key (voiceNotes finds
+    // the chord's notes after).
+    const Key key = keyFor(c.expr, voicedFor(c) ? progHome : globalActive);
     uint8_t intervals[12];
     const uint8_t len = scaleIntervals(key, intervals);
     const int16_t range = static_cast<int16_t>(len * c.expr.range);
@@ -1298,7 +1300,9 @@ uint8_t Engine::seqNote(const Channel& c, uint8_t listNote) const
     int note = listNote;
     if (c.expr.seqKeyMode != KeyMode::own)
     {
-        const Key target = seqKeyFor(c.expr, c.active, globalActive);
+        // Voiced by a progression: moved to the progression's home key, the
+        // chord's notes are found after (voiceNotes).
+        const Key target = seqKeyFor(c.expr, c.active, voicedFor(c) ? progHome : globalActive);
         int shift = (target.root - c.active.homeRoot + 12) % 12;
         if (shift > 6)
             shift -= 12;
@@ -1306,6 +1310,101 @@ uint8_t Engine::seqNote(const Channel& c, uint8_t listNote) const
     }
     note += c.expr.transpose;
     return static_cast<uint8_t>(clampValue<int>(note, 0, 127));
+}
+
+// Whether a progression's voicing moves this channel's notes (rather than
+// transposing them with each chord).
+bool Engine::voicedFor(const Channel& c) const
+{
+    if (!progressing || progVoicing == ProgVoicing::transpose)
+        return false;
+    const NoteMode m = c.active.mode;
+    if (m == NoteMode::arpUp || m == NoteMode::arpUpDown)
+        return false; // arps follow the chord
+    return (m == NoteMode::seq ? c.expr.seqKeyMode : c.expr.keyMode) != KeyMode::own;
+}
+
+namespace
+{
+// The chord on a key's root: its 1st, 3rd and 5th scale notes, and its 7th
+// for the scales named as sevenths (Dorian, Mixolydian, Lydian...).
+uint8_t chordTonesOf(const Key& k, uint8_t* pcs)
+{
+    const uint16_t mask = scaleDef[k.scale <= MAX_SCALE ? k.scale : 0] | 1u;
+    uint8_t scale[12];
+    uint8_t n = 0;
+    for (int i = 0; i < 12; i++)
+        if ((mask >> i) & 1u)
+            scale[n++] = static_cast<uint8_t>((k.root + i) % 12);
+    if (n < 5)
+    {
+        pcs[0] = k.root;
+        pcs[1] = static_cast<uint8_t>((k.root + 7) % 12);
+        return 2;
+    }
+    pcs[0] = scale[0];
+    pcs[1] = scale[2];
+    pcs[2] = scale[4];
+    const bool seventh = k.scale == 3 || k.scale == 4 || k.scale == 6 || k.scale == 8 || k.scale == 9 ||
+                         k.scale == 10;
+    if (seventh && n >= 7)
+    {
+        pcs[3] = scale[6];
+        return 4;
+    }
+    return 3;
+}
+
+bool isChordTone(int note, const uint8_t* pcs, uint8_t count)
+{
+    const int pc = (note % 12 + 12) % 12;
+    for (uint8_t i = 0; i < count; i++)
+        if (pcs[i] == pc)
+            return true;
+    return false;
+}
+
+// The nearest chord tone (on a tie, the lower), not one in `taken`.
+int nearestChordTone(int note, const uint8_t* pcs, uint8_t count, const uint8_t* taken, uint8_t takenCount)
+{
+    for (int d = 0; d < 24; d++)
+        for (int s = -1; s <= 1; s += 2)
+        {
+            const int n = note + s * d;
+            if (n < 0 || n > 127 || !isChordTone(n, pcs, count))
+                continue;
+            bool used = false;
+            for (uint8_t t = 0; t < takenCount; t++)
+                used |= taken[t] == n;
+            if (!used)
+                return n;
+            if (d == 0)
+                break;
+        }
+    return note;
+}
+} // namespace
+
+// The notes moved as little as they can into the chord playing: a chord's
+// voices (or every note, for Chord tones) to its tones, a single note (for
+// Smooth) to its scale.
+void Engine::voiceNotes(const Channel& c, uint8_t* notes, uint8_t count) const
+{
+    const Key chord = c.active.mode == NoteMode::seq ? seqKeyFor(c.expr, c.active, globalActive)
+                                                     : keyFor(c.expr, globalActive);
+    if (count == 1 && progVoicing == ProgVoicing::smooth)
+    {
+        notes[0] = static_cast<uint8_t>(clampValue<int>(snapToKey(notes[0], chord), 0, 127));
+        return;
+    }
+    uint8_t pcs[4];
+    const uint8_t tones = chordTonesOf(chord, pcs);
+    uint8_t taken[kMaxVoices];
+    for (uint8_t i = 0; i < count; i++)
+    {
+        notes[i] = static_cast<uint8_t>(nearestChordTone(notes[i], pcs, tones, taken, i));
+        taken[i] = notes[i];
+    }
 }
 
 bool Engine::rollChord(const Channel& c)
@@ -1597,6 +1696,8 @@ void Engine::triggerStep(Channel& c)
     // so muting a channel doesn't shift where its melody lands.
     uint8_t notes[kMaxVoices];
     uint8_t count = nextNotes(c, notes);
+    if (voicedFor(c))
+        voiceNotes(c, notes, count);
     if (chordForced >= 0 && chordInversion != 0 && count > 1)
         invertChord(notes, count, chordInversion);
 
@@ -1631,7 +1732,7 @@ void Engine::triggerStep(Channel& c)
     velocity = clampValue<int>(velocity, 1, 127);
     gatePercent = clampValue<int>(gatePercent, 1, 800);
     chance = clampValue<int>(chance, 0, 100);
-    if (shiftAmount != 0)
+    if (shiftAmount != 0 && !(progressing && progMutesLanes))
         for (uint8_t i = 0; i < count; i++)
             notes[i] = static_cast<uint8_t>(clampValue<int>(shiftNote(c, notes[i], shiftAmount), 0, 127));
     if (pitch != 0)
@@ -2331,6 +2432,46 @@ void Engine::setProgression(const Progression& p)
     unlock();
 }
 
+void Engine::queueProgression(const Progression* p)
+{
+    lock();
+    if (p != nullptr && p->count > 0)
+    {
+        progQueue = *p;
+        progQueued = 1;
+    }
+    else
+        progQueued = 2;
+    const bool now = !running;
+    unlock();
+    if (now)
+        startQueuedProgression();
+}
+
+void Engine::startQueuedProgression()
+{
+    const uint8_t q = progQueued;
+    progQueued = 0;
+    if (q == 1)
+    {
+        if (!progressing)
+            progHome = globalActive;
+        progression = progQueue;
+        progressing = true;
+        progSlot = 0;
+        applyProgSlotLocked();
+        progSkipBeat = running;
+    }
+    else if (q == 2 && progressing)
+    {
+        progressing = false;
+        globalStaged = progHome;
+        globalPending = progHome;
+        globalActive = progHome;
+        globalDirty = false;
+    }
+}
+
 void Engine::stopProgression()
 {
     if (!progressing)
@@ -2390,6 +2531,8 @@ void Engine::onMicroStep()
         globalActive = globalPending;
         globalDirty = false;
     }
+    if (launchPoint && progQueued != 0)
+        startQueuedProgression();
 
     for (Channel& c : channels)
     {

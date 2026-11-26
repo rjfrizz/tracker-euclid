@@ -724,6 +724,7 @@ void opened(const char* projectDir)
     homeLength = 0;
     uint8_t slot = 0;
     slotOfState = readSetFile(kCurrentPath, &slot) ? slot : 0;
+    euclidEngine.stopProgression(); // as at power-up
     readScenesFile(kCurrentScenesPath);
     scenesDirty = false;
     chainData = euclid::Chain();
@@ -806,6 +807,9 @@ void bootLoad()
         readScenesFile(kCurrentScenesPath);
         loadChain();
         loadProgressions();
+        // A progression starts when it's played or a scene brings it, not
+        // with the working state at power-up.
+        euclidEngine.stopProgression();
     }
 
     bootLoaded = true;
@@ -888,11 +892,11 @@ bool editedSinceSlot()
 
 namespace euclidScenes
 {
-bool save(uint8_t scene)
+bool save(uint8_t scene, bool withProgression)
 {
     if (scene >= kScenes)
         return false;
-    size_t n = euclid::serializeSet(euclidEngine, 0, sceneImage[scene], sizeof(sceneImage[scene]));
+    size_t n = euclid::serializeSet(euclidEngine, 0, sceneImage[scene], sizeof(sceneImage[scene]), withProgression);
     sceneLength[scene] = static_cast<uint16_t>(n);
     scenesDirty = n > 0;
     lastChangeMs = nowMs();
@@ -924,7 +928,8 @@ bool recall(uint8_t scene)
     // Leaving home: keep it to come back to.
     if (activeScene < 0)
     {
-        size_t n = euclid::serializeSet(euclidEngine, slotOfState, homeImage, sizeof(homeImage));
+        // With what's playing, so coming home puts the progression back too.
+        size_t n = euclid::serializeSet(euclidEngine, slotOfState, homeImage, sizeof(homeImage), true);
         homeLength = static_cast<uint16_t>(n);
         if (n == 0)
             return false;

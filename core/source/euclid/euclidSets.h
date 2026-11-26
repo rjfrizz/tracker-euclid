@@ -44,9 +44,14 @@
 //            bytes each, little-endian)
 //        300 the Sample and Pulses lanes, laid out as the other lanes
 //            (version 11)
-//   2976 CRC-32 (little-endian) of bytes 0-2975
+//   2976 the progression (version 12): what loading does with it (0 leave
+//        the one playing, 1 play this one, 2 none), voicing, pitch lanes
+//        off, 1 reserved, then its name (16 bytes), count and 16 slots of
+//        root, scale and beats; 0s to 72 bytes
+//   3048 CRC-32 (little-endian) of bytes 0-3047
 //
 // Older files still load, and the fields they don't have get defaults:
+//   version 11 (2980 bytes: CRC at 2976): no progression.
 //   version 10 (2420 bytes: 300-byte records, CRC at 2416): no Sample lane.
 //   version 9 (2356 bytes: 292-byte records, CRC at 2352): no hand changes.
 //   version 8 (1236 bytes: 152-byte records, CRC at 1232): no extra lanes.
@@ -70,7 +75,7 @@
 namespace euclid
 {
 
-constexpr uint8_t kSetVersion = 11;
+constexpr uint8_t kSetVersion = 12;
 constexpr uint8_t kSetSlots = 8;
 constexpr size_t kSetHeaderSize = 16;
 constexpr size_t kSetChannelSize = 370;
@@ -81,7 +86,12 @@ constexpr size_t kSetLanesOffset = 152;
 constexpr size_t kSetLaneSize = 35;
 constexpr size_t kSetShiftOffset = 104;
 constexpr size_t kSetModSize = 14;
-constexpr size_t kSetFileSize = kSetHeaderSize + kChannels * kSetChannelSize + 4;
+constexpr size_t kSetProgOffset = kSetHeaderSize + kChannels * kSetChannelSize;
+constexpr size_t kSetProgSize = 72;
+constexpr size_t kSetFileSize = kSetProgOffset + kSetProgSize + 4;
+
+// Version 11, read only.
+constexpr size_t kSetV11FileSize = kSetHeaderSize + kChannels * kSetChannelSize + 4;
 
 // Version 10, read only.
 constexpr size_t kSetV10ChannelSize = 300;
@@ -133,7 +143,10 @@ bool deserializeProgressions(Progression* user, const uint8_t* buf, size_t lengt
 // Writes the engine's staged settings (what the screen shows, including edits
 // not yet committed) into buf. Returns the number of bytes written, or 0 if buf is too
 // small.
-size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t bufLen);
+// withProgression: the file says what's playing (a progression, or none),
+// so loading it brings that back; otherwise loading leaves the progression
+// alone.
+size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t bufLen, bool withProgression = false);
 
 // Checks a set file (version 1 or 2) and, if it's valid, applies it to the
 // engine and commits it, so while playing it starts at the next launch

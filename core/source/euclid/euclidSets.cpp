@@ -51,7 +51,7 @@ template <typename E> E enumOr(uint8_t v, E count, E fallback)
 }
 } // namespace
 
-size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t bufLen)
+size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t bufLen, bool withProgression)
 {
     if (buf == nullptr || bufLen < kSetFileSize)
         return 0;
@@ -154,6 +154,28 @@ size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t buf
         putU32(p + kSetForceOffset + 4, r.forceOff);
     }
 
+    if (withProgression)
+    {
+        uint8_t* q = buf + kSetProgOffset;
+        const bool playing = engine.isProgressing();
+        q[0] = playing ? 1 : 2;
+        q[1] = static_cast<uint8_t>(engine.getProgressionVoicing());
+        q[2] = engine.getProgressionMutesLanes() ? 1 : 0;
+        if (playing)
+        {
+            const Progression& p = engine.getProgression();
+            for (int k = 0; k < kProgNameLength; k++)
+                q[4 + k] = static_cast<uint8_t>(p.name[k]);
+            q[4 + kProgNameLength] = p.count;
+            for (int k = 0; k < kProgSlots; k++)
+            {
+                q[5 + kProgNameLength + 3 * k] = p.slot[k].root;
+                q[6 + kProgNameLength + 3 * k] = p.slot[k].scale;
+                q[7 + kProgNameLength + 3 * k] = p.slot[k].beats;
+            }
+        }
+    }
+
     const size_t crcOffset = kSetFileSize - 4;
     putU32(buf + crcOffset, crc32(buf, crcOffset));
     return kSetFileSize;
@@ -225,6 +247,12 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
         fileSize = kSetV10FileSize;
     }
     else if (version == 11)
+    {
+        headerSize = kSetHeaderSize;
+        channelSize = kSetChannelSize;
+        fileSize = kSetV11FileSize;
+    }
+    else if (version == 12)
     {
         headerSize = kSetHeaderSize;
         channelSize = kSetChannelSize;
@@ -402,6 +430,39 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
 
     // A loaded set replaces what's playing as a whole, at the launch point.
     engine.commitAll();
+
+    // A progression saved with it (a scene saved on the Perform page): it,
+    // or none, from the launch point.
+    if (version >= 12)
+    {
+        const uint8_t* q = buf + kSetProgOffset;
+        if (q[0] == 1 || q[0] == 2)
+        {
+            engine.setProgressionVoicing(enumOr(q[1], ProgVoicing::count, ProgVoicing::smooth));
+            engine.setProgressionMutesLanes(q[2] != 0);
+        }
+        if (q[0] == 1)
+        {
+            Progression p;
+            for (int k = 0; k < kProgNameLength; k++)
+                p.name[k] = static_cast<char>(q[4 + k]);
+            p.name[kProgNameLength - 1] = 0;
+            p.count = q[4 + kProgNameLength] <= kProgSlots ? q[4 + kProgNameLength] : 0;
+            p.kept = p.count;
+            for (int k = 0; k < kProgSlots; k++)
+            {
+                p.slot[k].root = static_cast<uint8_t>(q[5 + kProgNameLength + 3 * k] % 12);
+                const uint8_t sc = q[6 + kProgNameLength + 3 * k];
+                p.slot[k].scale = sc <= MAX_SCALE ? sc : 2;
+                const uint8_t b = q[7 + kProgNameLength + 3 * k];
+                p.slot[k].beats = b < 1 ? 1 : (b > 16 ? 16 : b);
+            }
+            engine.queueProgression(&p);
+        }
+        else if (q[0] == 2)
+            engine.queueProgression(nullptr);
+    }
+
 
     if (slotOut != nullptr)
         *slotOut = buf[6] <= kSetSlots ? buf[6] : 0;

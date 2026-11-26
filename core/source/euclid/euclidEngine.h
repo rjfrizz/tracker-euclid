@@ -488,6 +488,20 @@ struct Progression
     uint8_t kept = 0;  // slots holding chords, past count too (not saved)
     ProgSlot slot[kProgSlots];
 };
+// How a progression moves the channels (Follow and Offset ones; Own ones
+// keep their key): Transpose moves each line to the chord's root; Smooth
+// keeps lines where they are, a single note moving to the nearest note of
+// the chord's scale and a chord's voices to the nearest chord tones; Chord
+// tones puts every note on the nearest chord tone. Arps always follow the
+// chord's root. Stored in set files, so only add at the end.
+enum class ProgVoicing : uint8_t
+{
+    transpose = 0,
+    smooth,
+    chordTones,
+    count
+};
+
 // The built-in ones, modelled on solo piano improvising.
 uint8_t progressionPresetCount();
 const Progression& progressionPreset(uint8_t i);
@@ -551,6 +565,15 @@ class Engine
     void stopProgression();
     void jumpProgression(uint8_t slot); // straight to that chord
     bool isProgressing() const { return progressing; }
+    const Progression& getProgression() const { return progression; }
+    void setProgressionVoicing(ProgVoicing v) { progVoicing = v < ProgVoicing::count ? v : ProgVoicing::smooth; }
+    ProgVoicing getProgressionVoicing() const { return progVoicing; }
+    // Pitch lanes off while a progression plays (it does the harmony).
+    void setProgressionMutesLanes(bool mute) { progMutesLanes = mute; }
+    bool getProgressionMutesLanes() const { return progMutesLanes; }
+    // From a set or scene: starts p (or stops the one playing, for none) at
+    // the launch point, with the set's own changes (now, if stopped).
+    void queueProgression(const Progression* p);
     uint8_t getProgressionSlot() const { return progSlot; }
     Key getProgressionHome() const { return progHome; }
     void setMorphReach(uint8_t notes) { morphReach = notes < 1 ? 1 : (notes > kMorphSteps ? kMorphSteps : notes); }
@@ -864,7 +887,14 @@ class Engine
     uint8_t progSlot = 0;
     uint8_t progBeatsLeft = 0;
     bool progSkipBeat = false; // started between beats: the next one doesn't count
+    ProgVoicing progVoicing = ProgVoicing::smooth;
+    bool progMutesLanes = false;
+    uint8_t progQueued = 0; // 1: start progQueue at the launch point, 2: stop
+    Progression progQueue;
+    bool voicedFor(const Channel& c) const;
+    void voiceNotes(const Channel& c, uint8_t* notes, uint8_t count) const;
     void applyProgSlotLocked();
+    void startQueuedProgression(); // under the lock, or from the clock
     void progressionTick();
     volatile int8_t chordOverride = -1;
     volatile int8_t chordInversion = 0;
