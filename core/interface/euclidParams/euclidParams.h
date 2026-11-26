@@ -278,7 +278,7 @@ class cEuclidParams : public ModuleBase
     void changeSynth(int16_t delta);
     uint8_t selectedSynthRow = 0;
     uint8_t synthGroup[8] = {};
-    char synthText[strEuclidPanelData::kMaxRows][20];
+    char synthText[strEuclidPanelData::kMaxRows][28];
     bool synthWasSending = false;
     uint32_t lastSynthEvents = 0;
     // The Synth page's patch list (File): the selected patch, and the first

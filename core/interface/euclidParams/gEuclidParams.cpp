@@ -335,8 +335,23 @@ void cEuclidParams::refreshTitle()
                  euclidSynth::sending() ? "sending" : "Insert sends");
     }
     else if (view == View::synth)
-        snprintf(titleText, sizeof(titleText), "Synth  Ch %d%s", selectedChannel + 1,
+    {
+        // Named after the synth file in use (SEQTRAK DX, JV1080Perf), so
+        // which one's on this channel is plain.
+        char synthName[euclidSynth::kNameLength] = "Synth";
+        const int file = euclidSynth::assignedFile(selectedChannel);
+        if (file >= 0)
+        {
+            snprintf(synthName, sizeof(synthName), "%s", euclidSynth::file(static_cast<uint8_t>(file)));
+            char* dot = strrchr(synthName, '.');
+            if (dot != nullptr)
+                *dot = 0;
+        }
+        else if (euclidEngine.getExpression(selectedChannel).output == euclid::ChannelOutput::sampler)
+            snprintf(synthName, sizeof(synthName), "Sampler");
+        snprintf(titleText, sizeof(titleText), "%s  Ch %d%s", synthName, selectedChannel + 1,
                  euclidSynth::receiving() ? "  -  receiving" : (euclidSynth::sending() ? "  -  sending" : hint));
+    }
     else
     {
         // While a scene plays, the Params title names it (Params goes back).

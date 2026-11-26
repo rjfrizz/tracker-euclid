@@ -112,7 +112,7 @@ def main():
         w("# Sound sends bank MSB 63, LSB (sound - 1) / 128 and the program; the rest")
         w("# are the track's control changes. Settings aren't read back (the SEQTRAK")
         w("# has no patch dump), so the page shows what was last sent.")
-        w('synth "Yamaha SEQTRAK %s"' % t)
+        w('synth "SEQTRAK %s"' % t) # short enough to show whole
         w('hint "%s"' % hints[t])
         w("pause 2")
         # Follow: the track is the channel's MIDI channel, whatever it is.

@@ -7,7 +7,7 @@
 # Sound sends bank MSB 63, LSB (sound - 1) / 128 and the program; the rest
 # are the track's control changes. Settings aren't read back (the SEQTRAK
 # has no patch dump), so the page shows what was last sent.
-synth "Yamaha SEQTRAK Synth"
+synth "SEQTRAK Synth"
 hint "MIDI channel = the track: Synth 1 8, Synth 2 9"
 pause 2
 device follow
