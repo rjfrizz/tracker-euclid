@@ -139,25 +139,31 @@ static void testDeviceFollow()
     CHECK(!parsed("0", *d) && !parsed("17", *d) && !parsed("x", *d));
 }
 
-// pt: the part's number less 1, with parts following MIDI channels (a
-// Proteus's basic channel set before each edit).
-static void testPartNumberToken()
+// select (with pt, the part's number less 1): a Proteus's basic channel,
+// set to the notes' MIDI channel before its edits; edits are one message.
+static void testSelect()
 {
     auto d = load(R"(
 synth "E-mu Proteus/2"
 parts 16 0 channel=1
-template p F0 18 04 d+00 03 00 02 pt 00 F7 | F0 18 04 d+00 03 pl ph vl vh F7
+select F0 18 04 d+00 03 00 02 pt 00 F7
+template p F0 18 04 d+00 03 pl ph vl vh F7
 group "Layer 1"
 param p 23 "Instrument" 0 400
 )");
+    CHECK(d->hasSelect);
     uint8_t buf[kMaxMessage];
-    const size_t n = buildMessage(*d, 0, 316, 1, 5, buf, sizeof(buf)); // MIDI channel 5
+    size_t n = buildSelect(*d, 1, 5, buf, sizeof(buf)); // MIDI channel 5
     CHECK((std::vector<uint8_t>(buf, buf + n) ==
-           std::vector<uint8_t>{ 0xF0, 0x18, 0x04, 0x00, 0x03, 0x00, 0x02, 0x04, 0x00, 0xF7,
-                                 0xF0, 0x18, 0x04, 0x00, 0x03, 23, 0x00, 0x3C, 0x02, 0xF7 }));
+           std::vector<uint8_t>{ 0xF0, 0x18, 0x04, 0x00, 0x03, 0x00, 0x02, 0x04, 0x00, 0xF7 }));
+    n = buildMessage(*d, 0, 316, 1, 5, buf, sizeof(buf));
+    CHECK((std::vector<uint8_t>(buf, buf + n) ==
+           std::vector<uint8_t>{ 0xF0, 0x18, 0x04, 0x00, 0x03, 23, 0x00, 0x3C, 0x02, 0xF7 }));
     auto bad = std::make_unique<Definition>();
     const char* text = "synth \"S\"\ntemplate t F0 01 v F7\ndump t F0 01 pt data F7\ngroup \"G\"\nparam t 0 \"A\" 0 1\n";
-    CHECK(!parse(text, std::strlen(text), *bad)); // not in a dump
+    CHECK(!parse(text, std::strlen(text), *bad)); // pt isn't for dumps
+    const char* twice = "synth \"S\"\nselect F0 01 F7\nselect F0 02 F7\ntemplate t F0 01 v F7\ngroup \"G\"\nparam t 0 \"A\" 0 1\n";
+    CHECK(!parse(twice, std::strlen(twice), *bad));
 }
 
 static void testErrors()
@@ -721,7 +727,7 @@ int main()
     testEmu14Bit();
     testSoundParams();
     testDeviceFollow();
-    testPartNumberToken();
+    testSelect();
     testErrors();
     testQueue();
     testYamahaDump();

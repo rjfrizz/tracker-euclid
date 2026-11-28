@@ -34,6 +34,9 @@ struct Slot
 
 __NOINIT(EXTERNAL_RAM) Definition definitions[kSlots];
 Slot slots[kSlots] = {};
+// A definition with a select message: the part and device it selected last
+// (part | device << 8), -1 for none yet.
+int16_t selected[kSlots] = { -1, -1, -1, -1 };
 
 __NOINIT(EXTERNAL_RAM) char fileBuffer[kFileMax];
 __NOINIT(EXTERNAL_RAM) int16_t values[euclid::kChannels][euclid::synth::kMaxParams];
@@ -248,6 +251,7 @@ int loadDefinition(const char* file)
         return -1;
     }
     snprintf(slots[slot].file, sizeof(slots[slot].file), "%s", file);
+    selected[slot] = -1; // nothing selected on it yet
     slots[slot].used = true;
     lastError[0] = 0;
     return slot;
@@ -291,6 +295,28 @@ void resetValues(uint8_t ch)
         values[ch][i] = d.params[i].init;
 }
 
+// Before a channel's edits or requests: its part selected on the synth, if
+// the definition has a select message and it isn't the one selected last
+// (selecting again would reload what's there, losing the edits).
+void ensureSelected(uint8_t ch)
+{
+    const Channel& c = channels[ch];
+    if (c.slot < 0)
+        return;
+    const Definition& d = definitions[c.slot];
+    if (!d.hasSelect)
+        return;
+    const uint8_t part = euclidSynth::part(ch);
+    const uint8_t device = euclidSynth::deviceFor(ch);
+    const int16_t key = static_cast<int16_t>(part | (device << 8));
+    if (part == 0 || selected[c.slot] == key)
+        return;
+    uint8_t msg[euclid::synth::kMaxMessage];
+    const size_t n = euclid::synth::buildSelect(d, device, part, msg, sizeof(msg));
+    if (n > 0 && queue.push((0xFEu << 24) | (static_cast<uint32_t>(ch) << 16) | 0xFFFFu, msg, n, c.ports, d.pauseMs))
+        selected[c.slot] = key;
+}
+
 void queueParam(uint8_t ch, uint16_t param)
 {
     const Channel& c = channels[ch];
@@ -301,6 +327,7 @@ void queueParam(uint8_t ch, uint16_t param)
     const uint8_t part = euclidSynth::part(ch);
     if (part == 0)
         return; // the notes' MIDI channel isn't one of the synth's parts
+    ensureSelected(ch);
     size_t n = euclid::synth::buildMessage(d, param, values[ch][param], euclidSynth::deviceFor(ch), part, msg, sizeof(msg), values[ch]);
     // One entry a message, each with its pause (a template can send several).
     size_t at = 0;
@@ -727,6 +754,7 @@ bool requestPatch(uint8_t ch)
     }
     if (requestChannel >= 0 && requestChannel != ch)
         finishRequest();
+    ensureSelected(ch);
     const Channel& c = channels[ch];
     for (uint8_t i = 0; i < d->requestCount; i++)
     {

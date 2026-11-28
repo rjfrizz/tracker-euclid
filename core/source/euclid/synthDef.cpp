@@ -472,6 +472,14 @@ bool parse(const char* text, size_t length, Definition& d)
                 return fail(d, lineNumber, e);
             d.templateCount++;
         }
+        else if (strcmp(key, "select") == 0)
+        {
+            if (d.hasSelect)
+                return fail(d, lineNumber, "select: only one");
+            if (const char* e = readTokens(line, d.select, useRequest))
+                return fail(d, lineNumber, e);
+            d.hasSelect = true;
+        }
         else if (strcmp(key, "request") == 0)
         {
             {
@@ -801,6 +809,11 @@ size_t buildEachRequest(const Definition& d, uint16_t param, uint8_t device, uin
     const Param& p = d.params[param];
     return emit(d.eachRequest, forPart(d, p.number, hasAddress(d.eachRequest), part, p.stride), 0, device, part, out,
                 maxLength);
+}
+
+size_t buildSelect(const Definition& d, uint8_t device, uint8_t part, uint8_t* out, size_t maxLength)
+{
+    return d.hasSelect ? emit(d.select, 0, 0, device, part, out, maxLength) : 0;
 }
 
 size_t buildRequest(const Definition& d, uint8_t request, uint8_t device, uint8_t part, uint8_t* out,
