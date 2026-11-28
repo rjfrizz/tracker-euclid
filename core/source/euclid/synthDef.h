@@ -73,6 +73,9 @@
 // bytes 2, 1 and 0: Roland addresses as the manuals print them, so 0x040010
 // is 04 00 10); v, vh, vl (the value: low 7 bits, bits 7-13, bits 0-6); and
 // [ ... ], which emits a Roland checksum of the bytes inside after them.
+// pt: the part's number less 1 (with parts following MIDI channels, the
+// channel the notes go out on, 0-15: an E-mu Proteus edits the preset on
+// its basic channel, so it's set first).
 // v+1, n1+2, n0+2 (or with -): those of the param that many lines on (or
 // back), so one message can carry several settings the synth wants
 // together (a JV-1080 part's patch group, group ID and patch number).
@@ -130,6 +133,8 @@ enum class Token : uint8_t
     checksum, // ]
     data,     // dumps: the values
     split,    // | between the messages of a template
+    partNumber, // pt: the part's number less 1 (its MIDI channel, 0-15, for
+                // parts following MIDI channels)
 };
 
 struct TemplateToken

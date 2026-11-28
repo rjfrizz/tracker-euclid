@@ -1067,8 +1067,9 @@ void saveAssignments()
         f->mkdir(0, kSynthsDir);
 
     char text[euclid::kChannels * (kNameLength + 16) + 64];
-    // (2): Device 0 follows the channel's MIDI channel.
-    int n = snprintf(text, sizeof(text), "# EUCLID: which synth each channel edits (2)\n");
+    // (2): Device 0 follows the channel's MIDI channel. (3): parts as they
+    // were set, for synths whose parts only say which channel (Proteus).
+    int n = snprintf(text, sizeof(text), "# EUCLID: which synth each channel edits (3)\n");
     for (uint8_t ch = 0; ch < euclid::kChannels; ch++)
     {
         if (channels[ch].slot < 0)
@@ -1227,7 +1228,10 @@ void loadAssignments()
     text[got] = 0;
     // Files from before (2): a synth whose definition follows the MIDI
     // channel for its Device starts doing so.
-    const bool followsKnown = strstr(text, "edits (2)") != nullptr;
+    const bool followsKnown = strstr(text, "edits (2)") != nullptr || strstr(text, "edits (3)") != nullptr;
+    // Files from before (3): a synth whose parts only give the MIDI channel
+    // (no params move with them) follows the channel; it had no parts then.
+    const bool channelPartsKnown = strstr(text, "edits (3)") != nullptr;
 
     char* line = text;
     while (line && *line)
@@ -1282,7 +1286,12 @@ void loadAssignments()
                     const bool follow = !followsKnown && d != nullptr && d->device == 0;
                     setDevice(static_cast<uint8_t>(ch - 1), static_cast<uint8_t>(follow ? 0 : dev));
                     setPorts(static_cast<uint8_t>(ch - 1), static_cast<uint8_t>(prt));
-                    if (prtNo >= 0)
+                    bool channelOnly = d != nullptr && d->partChannel > 0 && d->partStride == 0;
+                    for (uint16_t k = 0; channelOnly && d != nullptr && k < d->paramCount; k++)
+                        channelOnly = d->params[k].stride == 0;
+                    if (!channelPartsKnown && channelOnly)
+                        setPart(static_cast<uint8_t>(ch - 1), 0); // Auto
+                    else if (prtNo >= 0)
                         setPart(static_cast<uint8_t>(ch - 1), static_cast<uint8_t>(prtNo));
                 }
         }

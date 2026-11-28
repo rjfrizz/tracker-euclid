@@ -150,6 +150,8 @@ bool parseToken(const char* w, TemplateToken& t)
     t.offset = 0;
     if (strcmp(w, "p") == 0)
         t.type = Token::paramLow7;
+    else if (strcmp(w, "pt") == 0)
+        t.type = Token::partNumber;
     else if (strcmp(w, "ph") == 0)
         t.type = Token::paramHigh;
     else if (strcmp(w, "pl") == 0)
@@ -248,6 +250,10 @@ const char* readTokens(Line& line, Template& t, Use use)
                 break;
             case Token::literal:
             case Token::device: break;
+            case Token::partNumber:
+                if (use == useDump)
+                    return "pt only in templates and requests";
+                break;
             case Token::address3:
             case Token::address2:
             case Token::address1:
@@ -317,7 +323,7 @@ struct Others
     }
 };
 
-size_t emit(const Template& t, uint32_t n, unsigned v, uint8_t device, uint8_t* out, size_t maxLength,
+size_t emit(const Template& t, uint32_t n, unsigned v, uint8_t device, uint8_t part, uint8_t* out, size_t maxLength,
             const Others& others = Others())
 {
     size_t len = 0;
@@ -330,6 +336,7 @@ size_t emit(const Template& t, uint32_t n, unsigned v, uint8_t device, uint8_t* 
         {
             case Token::literal: b = tok.value; break;
             case Token::device: b = static_cast<uint8_t>(tok.value + device - 1); break;
+            case Token::partNumber: b = static_cast<uint8_t>((part >= 1 ? part - 1 : 0) & 0x7F); break;
             case Token::paramLow7: b = static_cast<uint8_t>(n & 0x7F); break;
             case Token::paramHigh: b = static_cast<uint8_t>((n >> 7) & 0x7F); break;
             case Token::paramLow: b = static_cast<uint8_t>(n & 0x7F); break;
@@ -783,7 +790,7 @@ size_t buildMessage(const Definition& d, uint16_t param, int value, uint8_t devi
     others.d = &d;
     others.param = param;
     others.values = values;
-    return emit(t, forPart(d, p.number, hasAddress(t), part, p.stride), v, device, out, maxLength, others);
+    return emit(t, forPart(d, p.number, hasAddress(t), part, p.stride), v, device, part, out, maxLength, others);
 }
 
 size_t buildEachRequest(const Definition& d, uint16_t param, uint8_t device, uint8_t part, uint8_t* out,
@@ -792,7 +799,7 @@ size_t buildEachRequest(const Definition& d, uint16_t param, uint8_t device, uin
     if (!d.hasEach || param >= d.paramCount)
         return 0;
     const Param& p = d.params[param];
-    return emit(d.eachRequest, forPart(d, p.number, hasAddress(d.eachRequest), part, p.stride), 0, device, out,
+    return emit(d.eachRequest, forPart(d, p.number, hasAddress(d.eachRequest), part, p.stride), 0, device, part, out,
                 maxLength);
 }
 
@@ -803,7 +810,7 @@ size_t buildRequest(const Definition& d, uint8_t request, uint8_t device, uint8_
         return 0;
     const Template& t = d.requests[request];
     return emit(t, forPart(d, d.requestAddress[request], hasAddress(t), part, d.requestStride[request]), 0, device,
-                out, maxLength);
+                part, out, maxLength);
 }
 
 bool matchDump(const Definition& d, const uint8_t* msg, size_t length, uint8_t device, DumpData& out)
