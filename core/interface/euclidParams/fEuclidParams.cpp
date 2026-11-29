@@ -1328,6 +1328,17 @@ static void functInsert()
         EP->insertChainStep();
         return;
     }
+    // Rec + Insert: the page stored in the synth's preset (Store to), for
+    // synths that keep edits for one part at a time.
+    if (EP->view == cEuclidParams::View::synth && EP->recHeld && !EP->synthPatches)
+    {
+        EP->recCommittedChannel = true; // Rec was for this, not a commit
+        euclidSynth::storePreset(EP->selectedChannel);
+        EP->showMessage(euclidSynth::error());
+        EP->refreshSynth();
+        EP->refreshTitle();
+        return;
+    }
     if (EP->view == cEuclidParams::View::synth && EP->synthPatches &&
         !EP->buttons->isButtonPressed(interfaceButtonShift))
     {

@@ -166,6 +166,38 @@ param p 23 "Instrument" 0 400
     CHECK(!parse(twice, std::strlen(twice), *bad));
 }
 
+static void testStore()
+{
+    // A 4-word preset: name in 0-1, Volume (2), Pan (3, signed), and the
+    // preset picker (259).
+    auto d = load(R"(
+synth "E-mu Proteus/2"
+template p F0 18 04 d+00 03 pl ph vl vh F7
+name p 0 2
+store p 259 0 63 4 F0 18 04 d+00 01 vl vh words cs F7
+group "G"
+param p 259 "Preset" 0 191 reload=1
+param p 2 "Volume" 0 127
+param p 3 "Pan" -7 7
+)");
+    CHECK(d->hasStore && storeParam(*d) == 0);
+    const int16_t values[] = { 70, 100, -3 };
+    uint8_t buf[64];
+    size_t n = buildStore(*d, values, 1, 12, "A", buf, sizeof(buf));
+    // 'A' and a space, 100, -3 (0x3FFD), then the sum of those 8 bytes.
+    const unsigned sum = (0x41 + 0x20 + 100 + 0x7D + 0x7F) & 0x7F;
+    CHECK((std::vector<uint8_t>(buf, buf + n) ==
+           std::vector<uint8_t>{ 0xF0, 0x18, 0x04, 0x00, 0x01, 12, 0, 0x41, 0, 0x20, 0, 100, 0, 0x7D, 0x7F,
+                                 static_cast<uint8_t>(sum), 0xF7 }));
+    CHECK(buildStore(*d, values, 1, 64, "A", buf, sizeof(buf)) == 0); // not a user preset
+    CHECK(buildStore(*d, values, 1, 1, "A", buf, 10) == 0);           // doesn't fit
+    auto bad = std::make_unique<Definition>();
+    const char* text = "synth \"S\"\ntemplate t F0 01 v F7\nstore t 9 0 1 2 F0 01 p words F7\n";
+    CHECK(!parse(text, std::strlen(text), *bad)); // no p in a store
+    const char* words = "synth \"S\"\ntemplate t F0 01 words F7\n";
+    CHECK(!parse(words, std::strlen(words), *bad)); // words only in a store
+}
+
 static void testErrors()
 {
     Definition* d = new Definition();
@@ -728,6 +760,7 @@ int main()
     testSoundParams();
     testDeviceFollow();
     testSelect();
+    testStore();
     testErrors();
     testQueue();
     testYamahaDump();

@@ -152,6 +152,14 @@ void setPart(uint8_t ch, uint8_t part);
 int16_t value(uint8_t ch, uint16_t param);
 void setValue(uint8_t ch, uint16_t param, int value); // and sends it
 void sendAll(uint8_t ch);                            // every param, to match the synth to the screen
+// Synths with a store line (an E-mu Proteus keeps edits for one part at a
+// time): whether the channel has edits not stored yet, the preset it stores
+// to, and storing the page there (then picking it on the channel). error()
+// says what happened.
+bool unsaved(uint8_t ch);
+int storeSlot(uint8_t ch);
+void setStoreSlot(uint8_t ch, int slot);
+bool storePreset(uint8_t ch);
 bool sending();
 // Asks the synth for its patch; the reply sets the values. False (see
 // error()) if the definition has no request.

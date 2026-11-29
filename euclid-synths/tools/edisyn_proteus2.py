@@ -57,12 +57,12 @@ def main():
     w("# Preset picks the preset on the channel the notes go out on (each channel")
     w("# keeps its own); the rest edit it with parameter changes, its basic")
     w("# channel set to it first, once. Edits aren't saved, and the Proteus keeps")
-    w("# them for one channel at a time: save them on the Proteus to keep them.")
+    w("# them for one channel at a time: Rec + Insert stores them in a user preset.")
     w("# Shift + Insert gets the preset a setting at a time (parameter value")
     w("# requests, from the Proteus manual).")
     w("# Device 1 is the Proteus's MIDI ID 0 (its usual), Device 2 is ID 1...")
     w('synth "E-mu Proteus/2"')
-    w('hint "Preset picks this channel\'s sound; Shift+Insert gets it"')
+    w('hint "Preset picks the sound; Rec+Insert stores edits"')
     w("pause 20")
     w("device 1")
     w("port din")
@@ -76,6 +76,12 @@ def main():
     w("template p F0 18 04 d+00 03 pl ph vl vh F7")
     w("request each F0 18 04 d+00 02 pl ph F7")
     w("dump p F0 18 04 d+00 03 pl ph data F7")
+    # Rec + Insert writes the page into a user preset (0-63) with Preset
+    # Data (command 01: the preset number, parameters 0-127 as 14-bit words
+    # with the name in 0-11, and the 7-bit sum of those bytes, from the
+    # manual's MIDI specifications), then picks it (259) on the channel.
+    w("name p 0 12")
+    w("store p 259 0 63 128 F0 18 04 d+00 01 vl vh words cs F7")
     w('list offon "Off" "On"')
     w("list inst " + " ".join('"%s"' % s for s in instruments))
     w("map inst " + " ".join("0x%04X" % v for v in mapping))

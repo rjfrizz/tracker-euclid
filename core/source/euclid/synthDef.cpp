@@ -198,6 +198,10 @@ bool parseToken(const char* w, TemplateToken& t)
         t.type = Token::data;
     else if (strcmp(w, "|") == 0)
         t.type = Token::split;
+    else if (strcmp(w, "words") == 0)
+        t.type = Token::words;
+    else if (strcmp(w, "cs") == 0)
+        t.type = Token::wordSum;
     else if (w[0] == 'd' && w[1] == '+')
     {
         t.type = Token::device;
@@ -216,6 +220,7 @@ enum Use : uint8_t
     useTemplate, // a param's message
     useRequest,
     useDump,
+    useStore, // literals, d+, v vl vh, words and cs
 };
 
 // The rest of the line as message words. Null if fine, or what's wrong.
@@ -244,6 +249,17 @@ const char* readTokens(Line& line, Template& t, Use use)
                     return "data only goes in a dump";
                 data++;
                 break;
+            case Token::words:
+            case Token::wordSum:
+                if (use != useStore)
+                    return "words and cs only go in a store";
+                break;
+            case Token::value7:
+            case Token::valueHigh:
+            case Token::valueLow:
+                if (use != useTemplate && use != useStore)
+                    return "no p or v in a request or dump";
+                break;
             case Token::split:
                 if (use != useTemplate || depth != 0)
                     return "| only between a template's messages";
@@ -251,7 +267,7 @@ const char* readTokens(Line& line, Template& t, Use use)
             case Token::literal:
             case Token::device: break;
             case Token::partNumber:
-                if (use == useDump)
+                if (use == useDump || use == useStore)
                     return "pt only in templates and requests";
                 break;
             case Token::address3:
@@ -261,6 +277,8 @@ const char* readTokens(Line& line, Template& t, Use use)
             case Token::paramLow7:
             case Token::paramHigh:
             case Token::paramLow:
+                if (use == useStore)
+                    return "no p in a store";
                 if (use == useRequest)
                     return "no p in a request (but request each)";
                 break;
@@ -355,6 +373,8 @@ size_t emit(const Template& t, uint32_t n, unsigned v, uint8_t device, uint8_t p
             case Token::sumStart: sumFrom = len; continue;
             case Token::checksum: b = rolandChecksum(out + sumFrom, len - sumFrom); break;
             case Token::data: return 0; // never sent
+            case Token::words:
+            case Token::wordSum: return 0; // only in a store (buildStore)
             case Token::split: sumFrom = len; continue;
         }
         if (len >= maxLength)
@@ -471,6 +491,28 @@ bool parse(const char* text, size_t length, Definition& d)
             if (const char* e = readTokens(line, t, useTemplate))
                 return fail(d, lineNumber, e);
             d.templateCount++;
+        }
+        else if (strcmp(key, "store") == 0)
+        {
+            long number, first, last, count;
+            const int t = line.word(w, sizeof(w)) ? findTemplate(d, w) : -1;
+            if (t < 0)
+                return fail(d, lineNumber, "store: unknown template");
+            if (d.hasStore)
+                return fail(d, lineNumber, "store: only one");
+            if (!line.word(w, sizeof(w)) || !parseInt(w, number) || number < 0 || !line.word(w, sizeof(w)) ||
+                !parseInt(w, first) || !line.word(w, sizeof(w)) || !parseInt(w, last) || first < 0 ||
+                last < first || last > 16383 || !line.word(w, sizeof(w)) || !parseInt(w, count) || count < 1 ||
+                count > kMaxParams)
+                return fail(d, lineNumber, "store: param, first, last, words");
+            if (const char* e = readTokens(line, d.store, useStore))
+                return fail(d, lineNumber, e);
+            d.hasStore = true;
+            d.storeTempl = static_cast<uint8_t>(t);
+            d.storeNumber = static_cast<uint32_t>(number);
+            d.storeFirst = static_cast<int16_t>(first);
+            d.storeLast = static_cast<int16_t>(last);
+            d.storeWords = static_cast<uint16_t>(count);
         }
         else if (strcmp(key, "select") == 0)
         {
@@ -809,6 +851,91 @@ size_t buildEachRequest(const Definition& d, uint16_t param, uint8_t device, uin
     const Param& p = d.params[param];
     return emit(d.eachRequest, forPart(d, p.number, hasAddress(d.eachRequest), part, p.stride), 0, device, part, out,
                 maxLength);
+}
+
+namespace
+{
+// A param's value as sent (send= added, or its map's number), 14 bits.
+unsigned sentValue(const Definition& d, uint16_t param, int value)
+{
+    const Param& p = d.params[param];
+    if (value < p.min)
+        value = p.min;
+    if (value > p.max)
+        value = p.max;
+    if (p.map != 0xFF)
+    {
+        const int i = value - p.min;
+        return i >= 0 && i < d.mapLength[p.map] ? d.mapPool[d.mapFirst[p.map] + i] : 0;
+    }
+    return static_cast<unsigned>(value + p.send) & 0x3FFF;
+}
+
+int findParam(const Definition& d, uint8_t templ, uint32_t number)
+{
+    for (uint16_t i = 0; i < d.paramCount; i++)
+        if (d.params[i].templ == templ && d.params[i].number == number)
+            return i;
+    return -1;
+}
+} // namespace
+
+int storeParam(const Definition& d)
+{
+    return d.hasStore ? findParam(d, d.storeTempl, d.storeNumber) : -1;
+}
+
+size_t buildStore(const Definition& d, const int16_t* values, uint8_t device, int slot, const char* name,
+                  uint8_t* out, size_t maxLength)
+{
+    if (!d.hasStore || slot < d.storeFirst || slot > d.storeLast)
+        return 0;
+    size_t len = 0;
+    unsigned sum = 0;
+    const size_t nameLength = name != nullptr ? strlen(name) : 0;
+    for (uint8_t i = 0; i < d.store.count; i++)
+    {
+        const TemplateToken& tok = d.store.tokens[i];
+        if (tok.type == Token::words)
+        {
+            if (len + 2u * d.storeWords > maxLength)
+                return 0;
+            for (uint16_t n = 0; n < d.storeWords; n++)
+            {
+                unsigned w = 0;
+                if (d.nameTempl == d.storeTempl && n >= d.nameNumber && n < d.nameNumber + d.nameLength)
+                {
+                    const size_t c = n - d.nameNumber;
+                    w = c < nameLength && name[c] >= 32 && name[c] < 127 ? static_cast<unsigned>(name[c]) : ' ';
+                }
+                else
+                {
+                    const int p = findParam(d, d.storeTempl, n);
+                    if (p >= 0)
+                        w = sentValue(d, static_cast<uint16_t>(p), values != nullptr ? values[p] : d.params[p].init);
+                }
+                out[len++] = static_cast<uint8_t>(w & 0x7F);
+                out[len++] = static_cast<uint8_t>((w >> 7) & 0x7F);
+                sum += out[len - 2] + out[len - 1];
+            }
+            continue;
+        }
+        uint8_t b = 0;
+        switch (tok.type)
+        {
+            case Token::literal: b = tok.value; break;
+            case Token::device: b = static_cast<uint8_t>(tok.value + device - 1); break;
+            case Token::value7:
+            case Token::valueLow: b = static_cast<uint8_t>(slot & 0x7F); break;
+            case Token::valueHigh: b = static_cast<uint8_t>((slot >> 7) & 0x7F); break;
+            case Token::wordSum: b = static_cast<uint8_t>(sum & 0x7F); break;
+            default: return 0;
+        }
+        if (len >= maxLength)
+            return 0;
+        out[len++] = b;
+    }
+    return len;
 }
 
 size_t buildSelect(const Definition& d, uint8_t device, uint8_t part, uint8_t* out, size_t maxLength)

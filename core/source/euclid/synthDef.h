@@ -53,6 +53,20 @@
 //                                   first)
 //   name vced 77 10 [stride=128]    the patch name: 10 bytes at vced 77
 //                                   (stride=: its distance between parts)
+//   store p 259 0 63 128 F0 18 04 d+00 01 vl vh words cs F7
+//                                   writes the page into one of the synth's
+//                                   stored presets (Rec + Insert, to the
+//                                   Synth page's Store to): v, vl, vh are
+//                                   that preset's number (here 0-63), words
+//                                   the values of template p's params 0-127
+//                                   (127 = the count less 1) as 14-bit
+//                                   words, low 7 bits first (the name's
+//                                   characters for the name line's numbers),
+//                                   and cs their bytes' sum, 7 bits. Then
+//                                   param 259 (which picks the preset) is
+//                                   set to it: for synths that keep edits
+//                                   only until another preset is edited (an
+//                                   E-mu Proteus)
 //   hint "Memory picks a voice"     a reminder the Synth page shows of how
 //                                   to change patches on this synth
 //   map p2inst 0x0000 0x0101 ...    the numbers a param's values send
@@ -142,6 +156,8 @@ enum class Token : uint8_t
     split,    // | between the messages of a template
     partNumber, // pt: the part's number less 1 (its MIDI channel, 0-15, for
                 // parts following MIDI channels)
+    words,   // store: the params' values as 14-bit words
+    wordSum, // store: cs, the words' bytes summed, 7 bits
 };
 
 struct TemplateToken
@@ -226,6 +242,13 @@ struct Definition
     uint8_t partChannel; // the MIDI channel part 1 listens on, 0 if none
     bool hasSelect; // a message sent before a channel's edits when its part changes
     Template select;
+    bool hasStore; // writes the page into a stored preset (store line)
+    uint8_t storeTempl;
+    uint32_t storeNumber; // the param that picks presets
+    int16_t storeFirst;   // the presets it can write
+    int16_t storeLast;
+    uint16_t storeWords;
+    Template store;
     bool hasEach; // a request sent once for each param
     Template eachRequest;
     uint8_t requestCount;
@@ -269,6 +292,13 @@ size_t buildMessage(const Definition& d, uint16_t param, int value, uint8_t devi
 // The each request (hasEach) for one param. Returns its length, or 0.
 size_t buildEachRequest(const Definition& d, uint16_t param, uint8_t device, uint8_t part, uint8_t* out,
                         size_t maxLength);
+
+// The store message (hasStore): the page's values written into preset slot,
+// named name (padded with spaces). Returns its length, or 0.
+size_t buildStore(const Definition& d, const int16_t* values, uint8_t device, int slot, const char* name,
+                  uint8_t* out, size_t maxLength);
+// The param that picks presets for the store line, or -1.
+int storeParam(const Definition& d);
 
 // Request message i (0 .. requestCount-1). Returns its length, or 0.
 // The select message for a part (0 if the definition has none).

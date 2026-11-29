@@ -26,12 +26,13 @@ enum class Header : uint8_t
     port,
     part,
     group,
-    none, // a parameter
+    store, // the preset Rec + Insert stores to (synths with a store line)
+    none,  // a parameter
 };
 
 uint8_t headerRows(const euclid::synth::Definition* d)
 {
-    return d == nullptr ? 1 : (d->partCount > 0 ? 5 : 4);
+    return d == nullptr ? 1 : static_cast<uint8_t>((d->partCount > 0 ? 5 : 4) + (d->hasStore ? 1 : 0));
 }
 
 Header headerAt(const euclid::synth::Definition* d, uint8_t row)
@@ -42,6 +43,8 @@ Header headerAt(const euclid::synth::Definition* d, uint8_t row)
         return Header::part;
     if (row == headerRows(d) - 1 && row > 0)
         return Header::group;
+    if (d != nullptr && d->hasStore && row == headerRows(d) - 2)
+        return Header::store;
     return static_cast<Header>(row);
 }
 
@@ -253,6 +256,12 @@ cEuclidParams::PadMap cEuclidParams::synthPadMap(uint8_t row) const
             return d->partChannel > 0 ? PadMap{ PadMap::list, static_cast<uint8_t>(d->partCount + 1), 0, 0 }
                                       : PadMap{ PadMap::list, d->partCount, 1, 0 };
         case Header::group: return { PadMap::list, d->groupCount, 0, 0 };
+        case Header::store:
+        {
+            const int span = d->storeLast - d->storeFirst + 1;
+            return span <= kPads ? PadMap{ PadMap::list, static_cast<uint8_t>(span), d->storeFirst, 0 }
+                                 : PadMap{ PadMap::level, kPads, d->storeFirst, d->storeLast };
+        }
         case Header::none: break;
     }
     int p = synthParamAt(row);
@@ -286,6 +295,7 @@ int cEuclidParams::synthRowValue(uint8_t row) const
         case Header::port: return euclidSynth::ports(selectedChannel);
         case Header::part: return euclidSynth::partSetting(selectedChannel);
         case Header::group: return synthGroup[selectedChannel];
+        case Header::store: return euclidSynth::storeSlot(selectedChannel);
         case Header::none: break;
     }
     int p = synthParamAt(row);
@@ -361,11 +371,24 @@ void cEuclidParams::setSynthRowValue(uint8_t row, int v)
                 synthGroup[ch] = static_cast<uint8_t>(clampInt(v, 0, d->groupCount - 1));
             break;
         }
+        case Header::store: euclidSynth::setStoreSlot(ch, v); break;
         case Header::none:
         {
             int p = synthParamAt(row);
             if (p >= 0)
+            {
+                // The first edit not stored (on a synth that keeps edits
+                // for one part at a time): say how to keep it.
+                const bool was = euclidSynth::unsaved(ch);
                 euclidSynth::setValue(ch, static_cast<uint16_t>(p), v);
+                if (!was && euclidSynth::unsaved(ch))
+                {
+                    char text[48];
+                    snprintf(text, sizeof(text), "Not stored: Rec+Insert stores to %d",
+                             euclidSynth::storeSlot(ch));
+                    showMessage(text);
+                }
+            }
             break;
         }
     }
@@ -467,7 +490,7 @@ void cEuclidParams::refreshSynth()
         panelData.values[i] = nullptr;
     }
 
-    static const char* const kHeaderNames[] = { "Synth", "Device", "Port", "Part", "Group" };
+    static const char* const kHeaderNames[] = { "Synth", "Device", "Port", "Part", "Group", "Store to" };
     for (uint8_t row = 0; row < panelData.rows; row++)
     {
         char* t = synthText[row];
@@ -496,6 +519,11 @@ void cEuclidParams::refreshSynth()
                         snprintf(t, n, "Auto: none");
                     break;
                 case Header::group: snprintf(t, n, "%s", d->str(d->groups[synthGroup[ch]].name)); break;
+                case Header::store:
+                    // The preset Rec + Insert writes, and whether there's
+                    // anything to store.
+                    snprintf(t, n, "%d%s", euclidSynth::storeSlot(ch), euclidSynth::unsaved(ch) ? "  not stored" : "");
+                    break;
                 case Header::none: break;
             }
         }

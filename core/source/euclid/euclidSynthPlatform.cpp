@@ -125,6 +125,12 @@ int valuesReceived = 0;
 char patchName[24] = "";
 uint32_t events = 0;
 char eventText[64] = "";
+
+// Synths that keep edits for one part at a time (a store line: an E-mu
+// Proteus): which channels have edits not yet stored, and the preset each
+// stores to (-1: none chosen).
+bool unsavedEdits[euclid::kChannels] = {};
+int16_t storeTo[euclid::kChannels] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 constexpr uint32_t kReplyWaitMs = 2500; // after the request goes out
 constexpr uint32_t kReloadDelayMs = 500; // after the last change to a reload= param
 
@@ -287,6 +293,8 @@ void keepImage(uint8_t ch, const uint8_t* msg, size_t len, uint8_t device, uint8
 void resetValues(uint8_t ch)
 {
     imageCount[ch] = 0;
+    unsavedEdits[ch] = false;
+    storeTo[ch] = -1;
     const Channel& c = channels[ch];
     if (c.slot < 0)
         return;
@@ -311,6 +319,20 @@ void ensureSelected(uint8_t ch)
     const int16_t key = static_cast<int16_t>(part | (device << 8));
     if (part == 0 || selected[c.slot] == key)
         return;
+    // Selecting another part drops the edits of the one selected before:
+    // say so, for channels that hadn't stored them.
+    if (d.hasStore && selected[c.slot] >= 0)
+        for (uint8_t o = 0; o < euclid::kChannels; o++)
+        {
+            if (o == ch || !unsavedEdits[o] || channels[o].slot != c.slot)
+                continue;
+            const int16_t was = static_cast<int16_t>(euclidSynth::part(o) | (euclidSynth::deviceFor(o) << 8));
+            if (was != selected[c.slot])
+                continue;
+            unsavedEdits[o] = false;
+            snprintf(eventText, sizeof(eventText), "Ch %d's unstored edits are gone", o + 1);
+            events++;
+        }
     uint8_t msg[euclid::synth::kMaxMessage];
     const size_t n = euclid::synth::buildSelect(d, device, part, msg, sizeof(msg));
     if (n > 0 && queue.push((0xFEu << 24) | (static_cast<uint32_t>(ch) << 16) | 0xFFFFu, msg, n, c.ports, d.pauseMs))
@@ -708,6 +730,19 @@ void setValue(uint8_t ch, uint16_t param, int v)
     if (v > p.max)
         v = p.max;
     values[ch][param] = static_cast<int16_t>(v);
+    if (d->hasStore)
+    {
+        // Picking a preset leaves nothing to store; anything else is an
+        // edit to it. A user preset picked is the one to store to.
+        if (static_cast<int>(param) == euclid::synth::storeParam(*d))
+        {
+            unsavedEdits[ch] = false;
+            if (v >= d->storeFirst && v <= d->storeLast)
+                storeTo[ch] = static_cast<int16_t>(v);
+        }
+        else
+            unsavedEdits[ch] = true;
+    }
     queueParam(ch, param);
     if (p.then != 0)
         queueParam(ch, static_cast<uint16_t>(param + p.then));
@@ -716,6 +751,90 @@ void setValue(uint8_t ch, uint16_t param, int v)
         reloadChannel = static_cast<int8_t>(ch);
         reloadAt = nowMs() + kReloadDelayMs;
     }
+}
+
+bool unsaved(uint8_t ch)
+{
+    return ch < euclid::kChannels && unsavedEdits[ch];
+}
+
+int storeSlot(uint8_t ch)
+{
+    const Definition* d = definition(ch);
+    if (d == nullptr || !d->hasStore)
+        return -1;
+    if (storeTo[ch] >= d->storeFirst && storeTo[ch] <= d->storeLast)
+        return storeTo[ch];
+    // The preset playing, if it's one that can be written; else the first.
+    const int p = euclid::synth::storeParam(*d);
+    const int v = p >= 0 ? values[ch][p] : -1;
+    return v >= d->storeFirst && v <= d->storeLast ? v : d->storeFirst;
+}
+
+void setStoreSlot(uint8_t ch, int slot)
+{
+    const Definition* d = definition(ch);
+    if (d == nullptr || !d->hasStore)
+        return;
+    storeTo[ch] = static_cast<int16_t>(slot < d->storeFirst ? d->storeFirst : (slot > d->storeLast ? d->storeLast : slot));
+}
+
+bool storePreset(uint8_t ch)
+{
+    const Definition* d = definition(ch);
+    if (d == nullptr || !d->hasStore)
+    {
+        snprintf(lastError, sizeof(lastError), "This synth can't store presets");
+        return false;
+    }
+    const uint8_t part = euclidSynth::part(ch);
+    const int picker = euclid::synth::storeParam(*d);
+    if (part == 0 || picker < 0)
+    {
+        snprintf(lastError, sizeof(lastError), "No part on this channel");
+        return false;
+    }
+    if (bulkSent < bulkLength)
+    {
+        snprintf(lastError, sizeof(lastError), "Still sending: try again");
+        return false;
+    }
+    const int slot = storeSlot(ch);
+    // Named after its first sound (a Proteus's primary instrument).
+    char name[24] = "EUCLID";
+    for (uint16_t i = 0; i < d->paramCount; i++)
+        if (d->params[i].sound)
+        {
+            euclid::synth::formatValue(*d, i, values[ch][i], name, sizeof(name));
+            break;
+        }
+    // The preset, then its part selected and the preset picked on it (so it
+    // plays what was stored), all after anything queued.
+    const uint8_t device = euclidSynth::deviceFor(ch);
+    size_t n = euclid::synth::buildStore(*d, values[ch], device, slot, name, bulk, kBulkMax);
+    if (n == 0)
+    {
+        snprintf(lastError, sizeof(lastError), "Store message too long");
+        return false;
+    }
+    values[ch][picker] = static_cast<int16_t>(slot);
+    if (d->hasSelect)
+    {
+        const size_t m = euclid::synth::buildSelect(*d, device, part, bulk + n, kBulkMax - n);
+        if (m > 0)
+            selected[channels[ch].slot] = static_cast<int16_t>(part | (device << 8));
+        n += m;
+    }
+    n += euclid::synth::buildMessage(*d, static_cast<uint16_t>(picker), slot, device, part, bulk + n, kBulkMax - n,
+                                     values[ch]);
+    bulkPorts = channels[ch].ports;
+    bulkPauseMs = d->pauseMs;
+    bulkSent = 0;
+    bulkLength = static_cast<uint16_t>(n); // last: the audio callback starts on this
+    unsavedEdits[ch] = false;
+    storeTo[ch] = static_cast<int16_t>(slot);
+    snprintf(lastError, sizeof(lastError), "Stored in preset %d", slot);
+    return true;
 }
 
 void sendAll(uint8_t ch)
