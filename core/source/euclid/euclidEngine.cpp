@@ -90,6 +90,46 @@ const char* chordTypeName(ChordType t)
     }
 }
 
+const char* chordSpreadName(uint8_t spread)
+{
+    static const char* const kNames[kMaxSpread + 1] = { "Close", "Open", "Wide", "Widest" };
+    return kNames[spread <= kMaxSpread ? spread : 0];
+}
+
+void spreadChord(uint8_t* notes, uint8_t count, uint8_t spread)
+{
+    if (count < 2 || spread == 0)
+        return;
+    if (spread > kMaxSpread)
+        spread = kMaxSpread;
+    // Each note's place from the lowest (equal notes keep their order).
+    uint8_t order[kMaxVoices];
+    const uint8_t n = count < kMaxVoices ? count : static_cast<uint8_t>(kMaxVoices);
+    for (uint8_t i = 0; i < n; i++)
+        order[i] = i;
+    for (uint8_t i = 1; i < n; i++)
+        for (uint8_t j = i; j > 0 && notes[order[j]] < notes[order[j - 1]]; j--)
+        {
+            const uint8_t t = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = t;
+        }
+    // From the middle out: d runs -span..span, the outer notes moving
+    // `spread` octaves and those between in proportion (rounded).
+    const int span = n - 1;
+    for (uint8_t r = 0; r < n; r++)
+    {
+        const int num = spread * (2 * r - span);
+        const int oct = (2 * num + (num >= 0 ? span : -span)) / (2 * span);
+        int v = notes[order[r]] + 12 * oct;
+        while (v > 127)
+            v -= 12;
+        while (v < 0)
+            v += 12;
+        notes[order[r]] = static_cast<uint8_t>(v);
+    }
+}
+
 uint8_t chordSteps(ChordType t, uint8_t* steps)
 {
     static const uint8_t kTriad[] = { 0, 2, 4 };
@@ -1700,6 +1740,12 @@ void Engine::triggerStep(Channel& c)
         voiceNotes(c, notes, count);
     if (chordForced >= 0 && chordInversion != 0 && count > 1)
         invertChord(notes, count, chordInversion);
+    {
+        const int8_t over = chordSpreadOverride;
+        const uint8_t spread = chordForced >= 0 && over >= 0 ? static_cast<uint8_t>(over) : c.expr.chordSpread;
+        if (spread > 0 && count > 1)
+            spreadChord(notes, count, spread);
+    }
 
     if (!c.expr.enabled || c.expr.muted || !outputEnabled)
         return;

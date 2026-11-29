@@ -2029,8 +2029,31 @@ static void testShiftCountsTowardsRepeatLength()
     e.stop();
 }
 
+// Spread: the outer notes move out an octave a level, the ones between in
+// proportion, a middle note staying; order in the array doesn't matter.
+static void testChordSpread()
+{
+    uint8_t triad[3] = { 64, 60, 67 }; // E C G
+    spreadChord(triad, 3, 1);
+    CHECK(triad[0] == 64 && triad[1] == 48 && triad[2] == 79);
+    uint8_t seventh[4] = { 60, 64, 67, 71 };
+    spreadChord(seventh, 4, 1); // outer an octave, inner stay
+    CHECK(seventh[0] == 48 && seventh[1] == 64 && seventh[2] == 67 && seventh[3] == 83);
+    uint8_t wide[4] = { 60, 64, 67, 71 };
+    spreadChord(wide, 4, 2); // outer two, inner one
+    CHECK(wide[0] == 36 && wide[1] == 52 && wide[2] == 79 && wide[3] == 95);
+    uint8_t same[3] = { 60, 64, 67 };
+    spreadChord(same, 3, 0);
+    CHECK(same[0] == 60 && same[1] == 64 && same[2] == 67);
+    uint8_t high[2] = { 120, 124 };
+    spreadChord(high, 2, 3); // kept on the keyboard
+    CHECK(high[0] == 84 && high[1] <= 127 && high[1] % 12 == 124 % 12);
+    CHECK(std::string(chordSpreadName(0)) == "Close" && std::string(chordSpreadName(3)) == "Widest");
+}
+
 int main()
 {
+    testChordSpread();
     testShiftPerStepDriftsAgainstTheRhythm();
     testShiftPerPulseSkipsRests();
     testShiftPerCycleHoldsForTheCycle();

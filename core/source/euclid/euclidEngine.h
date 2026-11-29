@@ -92,6 +92,12 @@ enum class ChordType : uint8_t
 };
 
 const char* chordTypeName(ChordType t);
+// Spread: a chord's notes moved apart by octaves, the lowest down and the
+// highest up the most (outer notes `spread` octaves, inner ones less, a
+// middle one staying), so the harmony stays and the voicing opens.
+constexpr uint8_t kMaxSpread = 3;
+const char* chordSpreadName(uint8_t spread); // Close, Open, Wide, Widest
+void spreadChord(uint8_t* notes, uint8_t count, uint8_t spread);
 // Scale steps above the note for each tone, the first always 0.
 uint8_t chordSteps(ChordType t, uint8_t* steps);
 
@@ -380,6 +386,7 @@ struct Expression
     // triad) and ignore chordChance.
     ChordType chord = ChordType::single;
     uint8_t chordChance = 100; // percent of pulses that play the chord
+    uint8_t chordSpread = 0;   // 0 close .. kMaxSpread: its notes apart by octaves
 
     // Where the notes go: MIDI (the channel's MIDI channel), or the
     // project's sample instrument on the audio track of the same number. A
@@ -552,6 +559,9 @@ class Engine
     int8_t getChordOverride() const { return chordOverride; }
     void setChordInversion(int8_t n) { chordInversion = n < -kMaxInversion ? -kMaxInversion : (n > kMaxInversion ? kMaxInversion : n); }
     int8_t getChordInversion() const { return chordInversion; }
+    // The Perform page's chord spread, over the channels' (-1: theirs).
+    void setChordSpreadOverride(int8_t s) { chordSpreadOverride = s < -1 ? -1 : (s > kMaxSpread ? kMaxSpread : s); }
+    int8_t getChordSpreadOverride() const { return chordSpreadOverride; }
     static constexpr int8_t kMaxInversion = 8;
     // The Perform page's Pulses: this many more pulses on every channel (up
     // to its steps), from its next step.
@@ -898,6 +908,7 @@ class Engine
     void progressionTick();
     volatile int8_t chordOverride = -1;
     volatile int8_t chordInversion = 0;
+    volatile int8_t chordSpreadOverride = -1;
     volatile uint8_t pulseBoost = 0;
     volatile uint8_t modeMask = 0xFF;
     volatile uint8_t chordMask = 0xFF;

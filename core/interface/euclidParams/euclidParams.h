@@ -23,6 +23,7 @@ class cEuclidParams : public ModuleBase
         paramMode,
         paramChord,
         paramChordChance,
+        paramChordSpread,
         paramNoteOrder,
         paramKey,
         paramOwnRoot,
@@ -91,7 +92,7 @@ class cEuclidParams : public ModuleBase
     bool isShiftSettings() const { return view == View::shift && shiftSettings; }
     // The Note page's settings list (Note again): the Params page's note
     // settings, row by row.
-    static constexpr uint8_t kNoteParamCount = 10;
+    static constexpr uint8_t kNoteParamCount = 11;
     static const uint8_t kNoteParams[kNoteParamCount];
     bool notesSettings = false;
     bool isNoteSettings() const { return view == View::notes && notesSettings; }
@@ -326,6 +327,7 @@ class cEuclidParams : public ModuleBase
     bool performArpUpDown = false;
     bool performScaleUpDown = false;
     uint8_t performChord = 1;  // euclid::ChordType, triad to start
+    int8_t performSpread = -1; // the Chord tool's spread: -1 the channels' own
     uint8_t performPulses = 2; // Pulses adds
     // Progression: which (presets, then the user ones) and the chord edited.
     uint8_t performProg = 0;

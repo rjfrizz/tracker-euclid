@@ -76,6 +76,7 @@ cEuclidParams::PadMap cEuclidParams::padMapFor(uint8_t row) const
         case paramMode: return { PadMap::list, static_cast<uint8_t>(euclid::NoteMode::count), 0, 0 };
         case paramChord: return { PadMap::list, static_cast<uint8_t>(euclid::ChordType::count), 0, 0 };
         case paramChordChance: return { PadMap::level, kPads, 0, 100 };
+        case paramChordSpread: return { PadMap::list, euclid::kMaxSpread + 1, 0, 0 };
         case paramNoteOrder: return { PadMap::list, static_cast<uint8_t>(euclid::NoteDirection::count), 0, 0 };
         case paramKey: return { PadMap::keyboard, 12, 0, 11 }; // column 0 = Follow, then +1 ... +11
         case paramOwnRoot: return { PadMap::keyboard, 12, 0, 11 };
@@ -132,6 +133,7 @@ int cEuclidParams::rowValue(uint8_t row, bool live) const
         case paramMode: return static_cast<int>(r.mode);
         case paramChord: return static_cast<int>(x.chord);
         case paramChordChance: return x.chordChance;
+        case paramChordSpread: return x.chordSpread;
         case paramNoteOrder: return static_cast<int>(r.direction);
         case paramKey: return keyIndex(x, r.mode == euclid::NoteMode::seq);
         case paramOwnRoot: return x.ownRoot;
@@ -218,6 +220,10 @@ void cEuclidParams::setRowValue(uint8_t row, int v)
             break;
         case paramChordChance:
             x.chordChance = static_cast<uint8_t>(clampInt(v, 0, 100));
+            euclidEngine.setExpression(ch, x);
+            break;
+        case paramChordSpread:
+            x.chordSpread = static_cast<uint8_t>(clampInt(v, 0, euclid::kMaxSpread));
             euclidEngine.setExpression(ch, x);
             break;
         case paramNoteOrder:

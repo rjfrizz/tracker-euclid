@@ -12,7 +12,8 @@
 //   Walk, Arp, Scale: every channel in that mode from its next note (one of
 //     them at a time), each starting near the note it played last.
 //   Chord: every channel's single notes get the chord picked; the wheel
-//     turns it through its inversions.
+//     turns it through its inversions, and Spread opens it up (or leaves
+//     each channel's own).
 //   Pulses: every channel gets that many more pulses.
 //   Progression: the master key moves through a progression's chords, each
 //     on its beat, round and round (off: back to the key it started in).
@@ -52,14 +53,14 @@ const char* const kFreezeRows[] = { "Freeze", "Morph", "Move", "Notes ahead", "B
 const char* const kWalkRows[] = { "Walk" };
 const char* const kArpRows[] = { "Arp", "Direction" };
 const char* const kScaleRows[] = { "Scale", "Direction" };
-const char* const kChordRows[] = { "Chord", "Type", "Inversion" };
+const char* const kChordRows[] = { "Chord", "Type", "Inversion", "Spread" };
 const char* const kPulsesRows[] = { "Pulses", "Add" };
 const char* const kProgRows[] = { "Progression", "Pick", "Chords",  "Chord",       "Root",       "Type",
                                    "Beats",       "Chords used", "Voicing", "Pitch lanes", "To a scene" };
 const char* const kVoicingNames[] = { "Transpose", "Smooth", "Chord tones" };
 const char* const* const kRows[toolCount] = { kFreezeRows, kWalkRows, kArpRows, kScaleRows,
                                               kChordRows,  kPulsesRows, kProgRows };
-const uint8_t kRowCounts[toolCount] = { 5, 1, 2, 2, 3, 2, 11 };
+const uint8_t kRowCounts[toolCount] = { 5, 1, 2, 2, 4, 2, 11 };
 // Every tool's tab ends with a row a channel: whether it takes that one.
 bool hasChannelRows(uint8_t tool)
 {
@@ -142,6 +143,7 @@ void cEuclidParams::applyPerformMode()
     const uint8_t modeTool = (performOn & (1u << toolArp)) ? toolArp : ((performOn & (1u << toolScale)) ? toolScale : toolWalk);
     euclidEngine.setOverrideMasks(performMask[modeTool], performMask[toolChord], performMask[toolPulses]);
     euclidEngine.setChordOverride((performOn & (1u << toolChord)) ? static_cast<int8_t>(performChord) : -1);
+    euclidEngine.setChordSpreadOverride(performSpread);
     euclidEngine.setPulseBoost((performOn & (1u << toolPulses)) ? performPulses : 0);
 }
 
@@ -295,8 +297,14 @@ void cEuclidParams::changePerform(int16_t delta)
                 if (row == 1)
                     performChord = static_cast<uint8_t>(
                       clampInt(performChord + dir, 1, static_cast<int>(euclid::ChordType::count) - 1));
-                else
+                else if (row == 2)
                     euclidEngine.setChordInversion(static_cast<int8_t>(euclidEngine.getChordInversion() + dir));
+                else
+                {
+                    // Heard straight away if the tool's on.
+                    performSpread = static_cast<int8_t>(clampInt(performSpread + dir, -1, euclid::kMaxSpread));
+                    applyPerformMode();
+                }
                 break;
             case toolPulses: performPulses = static_cast<uint8_t>(clampInt(performPulses + dir, 1, 16)); break;
             case toolProg:
@@ -449,6 +457,7 @@ void cEuclidParams::refreshPerform()
                 snprintf(performText[2], tn, "Root position");
             else
                 snprintf(performText[2], tn, "%+d", inv);
+            snprintf(performText[3], tn, "%s", performSpread < 0 ? "Each channel's" : euclid::chordSpreadName(static_cast<uint8_t>(performSpread)));
             break;
         }
         case toolPulses: snprintf(performText[1], tn, "+%d", performPulses); break;

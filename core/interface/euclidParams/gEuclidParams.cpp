@@ -14,7 +14,7 @@
 namespace
 {
 const char* const kParamNames[cEuclidParams::paramCount] = {
-    "Name",      "Steps",    "Pulses",   "Rotation", "Division", "Mode",   "Chord",  "Chord chance", "Note order",
+    "Name",      "Steps",    "Pulses",   "Rotation", "Division", "Mode",   "Chord",  "Chord chance", "Spread", "Note order",
     "Key",       "Own root", "Own scale", "Octave",  "Range",  "Transpose", "Velocity",
     "Gate",      "Chance",   "MIDI channel", "Channel",
 };
@@ -620,6 +620,7 @@ void cEuclidParams::refreshParam(uint8_t param)
         case paramMode: snprintf(t, n, "%s", euclid::noteModeName(r.mode)); break;
         case paramChord: snprintf(t, n, "%s", euclid::chordTypeName(x.chord)); break;
         case paramChordChance: snprintf(t, n, "%d%%", x.chordChance); break;
+        case paramChordSpread: snprintf(t, n, "%s", euclid::chordSpreadName(x.chordSpread)); break;
         case paramNoteOrder:
             snprintf(t, n, "%s", kDirectionNames[static_cast<uint8_t>(r.direction) % 4]);
             break;
@@ -674,7 +675,7 @@ void cEuclidParams::refreshParam(uint8_t param)
 }
 
 const uint8_t cEuclidParams::kNoteParams[cEuclidParams::kNoteParamCount] = {
-    paramMode, paramChord, paramChordChance, paramNoteOrder, paramKey,
+    paramMode, paramChord, paramChordChance, paramChordSpread, paramNoteOrder, paramKey,
     paramOwnRoot, paramOwnScale, paramOctave, paramRange, paramTranspose,
 };
 
@@ -740,10 +741,15 @@ uint32_t cEuclidParams::paramDimMask() const
     bool arp = r.mode == euclid::NoteMode::arpUp || r.mode == euclid::NoteMode::arpUpDown;
     if (x.chord == euclid::ChordType::single || arp)
         dim |= 1ul << paramChordChance;
+    // Spread moves a chord's notes apart: nothing to move without one (or
+    // in an arp, a note at a time).
+    if (x.chord == euclid::ChordType::single || arp)
+        dim |= 1ul << paramChordSpread;
 
     // The sampler plays one note at a time and has no MIDI channel.
     if (x.output == euclid::ChannelOutput::sampler)
-        dim |= (1ul << paramMidiChannel) | (1ul << paramChord) | (1ul << paramChordChance);
+        dim |= (1ul << paramMidiChannel) | (1ul << paramChord) | (1ul << paramChordChance) |
+               (1ul << paramChordSpread);
     return dim;
 }
 
