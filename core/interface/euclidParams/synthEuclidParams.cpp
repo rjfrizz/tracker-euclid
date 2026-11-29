@@ -522,8 +522,18 @@ void cEuclidParams::refreshSynth()
                 case Header::store:
                     // The preset Rec + Insert writes, and whether there's
                     // anything to store.
-                    snprintf(t, n, "%d%s", euclidSynth::storeSlot(ch), euclidSynth::unsaved(ch) ? "  not stored" : "");
+                {
+                    // Named as the param that picks presets shows it.
+                    char preset[28];
+                    const int picker = euclid::synth::storeParam(*d);
+                    if (picker >= 0)
+                        euclid::synth::formatValue(*d, static_cast<uint16_t>(picker), euclidSynth::storeSlot(ch),
+                                                   preset, sizeof(preset));
+                    else
+                        snprintf(preset, sizeof(preset), "%d", euclidSynth::storeSlot(ch));
+                    snprintf(t, n, "%s%s", preset, euclidSynth::unsaved(ch) ? " not stored" : "");
                     break;
+                }
                 case Header::none: break;
             }
         }

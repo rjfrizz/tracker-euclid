@@ -37,6 +37,12 @@ def int_array(src, name):
     return [int(x, 0) for x in re.findall(r"0x[0-9A-Fa-f]+|\d+", re.sub(r"//[^\n]*", "", m.group(1)))]
 
 
+# The Proteus/2's presets as it ships, from the manual's "Proteus/2 Factory
+# Presets" pages: 0-63 and 128-191 are ROM, 64-127 user presets (RAM,
+# these until changed).
+PRESETS = ['Solo Cello', 'Solo Viola', 'Solo Violin', 'Quartet', 'Solo Chamber', 'Arco Basses', 'Arco Celli', 'Arco Violas', 'Arco Violins', 'Marcato 1', 'Marcato 2', 'Legato Str', 'Concerto', 'Pizz Basses', 'Pizz Celli', 'Pizz Violas', 'Pizz Violins', 'Pizzicato 1', 'Pizzicato 2', 'Trem Strings', 'Tremulus', 'Strgs/Flutes', 'Resting Pad', 'Divertimento', 'Flute', 'Piccolo', 'Oboe', 'English Horn', 'Clarinet', 'Bass Clarinet', 'Bassoon', 'Contrbassoon', 'Chamber Winds', 'Section Winds', 'Epilogue', 'Wind Stack', 'French Horn 1', 'French Horn 2', 'Section Horns', 'Trumpet 1', 'Trumpet 2', 'Two Trumpets', 'Harmon Mute', 'Trombone 1', 'Trombone 2', 'Tuba', 'Back Brass', 'Bright Brass', 'Chamber Brass', 'BrassStrings', 'Timpani', 'Gong/Cymbal', 'Bass/Snare +', 'Temple Block', 'Xylophone', 'Glockenspiel', 'Celesta', 'Tubular Bells', 'Percussion 1', 'Percussion 2', 'Harp', 'Harpstrings', 'Harpsikord', 'Notre Dame', 'Winter Signs', 'Deep Pad', 'Portamento/F', 'Bell Ensemble', 'Cyberspace', 'PizzMoogBass', 'Marimbala', 'Grim Reaper', 'Tinker Bell', 'Carousel', 'Exotic Harp', 'Darn Saucers', 'Bronze Pad', 'Vibraphone', 'Astral Flute', 'Kool Bass', 'Sombre Winds', 'Space Cowboy', 'The Machine', 'Early Perc', 'Gently Now', 'Piccolodeeyo', 'Infinite One', 'ShimmerWays', 'Turbo Bass', 'Requiem', 'Wrong Room', 'Analog Pad', 'Chapel Organ', 'Electrovocal', 'Fat Boy Tuba', 'SawBass/Lead', 'Vienna Dream', 'Vertigo Pad', 'Tarkus Twin', 'RoomOfStrings', 'Magic Bells', 'Reginatron', 'Sub It!', 'Psychlotron', 'CloudChamber', 'Sepulcher', 'Lurch Pluck', 'Pizz/Piccolo', 'Vampirical', 'String Thing', 'Galapagos', 'Square One', 'Square Link', '<*>', 'Sardonicus', 'Master Tron', 'Lo Wind Inst', 'Sympathetic', 'Wind Chimes', 'Boat Haus', 'Glitter God', 'Story Bass', 'Nice Night', 'Prophet Lead', 'Prophet Link', "Whistl'n Joe", 'Link2Shimmer', 'Ascending', 'Harpsomatic', 'Phaedra', 'Cimbalon', 'Recorder', 'Koto', 'Dream Garden', 'Amplify Bass', 'Asian Reed', 'Soft Harp', 'Jazz Bass', 'Grandfather', 'Classic Gtr', 'Temple Bell', 'StrHarmonic', 'Cellophane', 'Gamba Musik', 'Quintoctave', 'Basses&Vios', 'Violin&Celli', 'ArcoViolins', 'Arco Duet', 'Str Section', 'Arco Strings', 'In The Pit', '<<InThePit<<', 'Rotary Chmbr', 'Krummhorns', 'C.Bsn/Dbl Bs', 'Soft Flute', 'Hi Wind Solo', 'Verb Clarinet', 'PiccoloPeace', 'Flute/Oboe', 'Clar./Flute', 'Clar/Bassoon', 'Double Reeds', 'Bassoon/Horn', 'Alto Flute', 'WindEnsemble', 'DblReeds/Hrn', 'Verb Horn', 'Xprsv Cornet', 'Bone&Trumpet', 'Bone&Tuba', 'Trombones', 'Sfz Brass', 'Horn Vel+Wh', 'Afroblocks', 'Timba Mallet', 'Timp w/Tone', 'Bass Drum', 'TimpLowBlock', 'Deep Drum', 'Triangle', 'Big Log', 'Gamelan', 'Clarinet/Bb', 'Clarinet/A', 'BassClar/Bb', 'EngHorn/F', 'FrenchHorn/F', 'Trumpet/Bb', 'Trumpet/D', 'Default']
+
+
 def main():
     src = open(sys.argv[1]).read()
     params = string_array(src, r"final static String\[\] parameters")
@@ -76,13 +82,14 @@ def main():
     w("template p F0 18 04 d+00 03 pl ph vl vh F7")
     w("request each F0 18 04 d+00 02 pl ph F7")
     w("dump p F0 18 04 d+00 03 pl ph data F7")
-    # Rec + Insert writes the page into a user preset (0-63) with Preset
+    # Rec + Insert writes the page into a user preset (64-127) with Preset
     # Data (command 01: the preset number, parameters 0-127 as 14-bit words
     # with the name in 0-11, and the 7-bit sum of those bytes, from the
     # manual's MIDI specifications), then picks it (259) on the channel.
     w("name p 0 12")
-    w("store p 259 0 63 128 F0 18 04 d+00 01 vl vh words cs F7")
+    w("store p 259 64 127 128 F0 18 04 d+00 01 vl vh words cs F7")
     w('list offon "Off" "On"')
+    w("list presets " + " ".join('"%d %s"' % (i, n) for i, n in enumerate(PRESETS)))
     w("list inst " + " ".join('"%s"' % s for s in instruments))
     w("map inst " + " ".join("0x%04X" % v for v in mapping))
     short = {"LFO_SHAPES": "lfo", "CROSSFADE_MODES": "xfade", "CROSSFADE_DIRECTIONS": "xdir",
@@ -102,13 +109,13 @@ def main():
         param(key, name, 0, n - 1, ("list=%s %s" % (lst, opts)).strip())
 
     # The channel's preset: setup parameter 259, "current preset" (the
-    # preset on the basic channel, so this channel's), 0-63 user and 64-191
-    # factory. Every channel keeps its own, so sounds picked here stay put
+    # preset on the basic channel, so this channel's): 64-127 are the user
+    # presets, the rest ROM (named as they ship). Every channel keeps its own, so sounds picked here stay put
     # when another channel is edited (unsaved edits don't: the Proteus keeps
     # them for one channel at a time). reload=1: the page then gets the new
     # preset's settings.
     w('group "Preset"')
-    w('param p 259 "Preset" 0 191 reload=1')
+    w('param p 259 "Preset" 0 191 list=presets reload=1')
     for layer, title in ((1, "Primary"), (2, "Secondary")):
         k = "i%d" % layer
         w('group "%s"' % title)

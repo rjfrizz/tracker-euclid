@@ -53,11 +53,11 @@
 //                                   first)
 //   name vced 77 10 [stride=128]    the patch name: 10 bytes at vced 77
 //                                   (stride=: its distance between parts)
-//   store p 259 0 63 128 F0 18 04 d+00 01 vl vh words cs F7
+//   store p 259 64 127 128 F0 18 04 d+00 01 vl vh words cs F7
 //                                   writes the page into one of the synth's
 //                                   stored presets (Rec + Insert, to the
 //                                   Synth page's Store to): v, vl, vh are
-//                                   that preset's number (here 0-63), words
+//                                   that preset's number (here 64-127), words
 //                                   the values of template p's params 0-127
 //                                   (127 = the count less 1) as 14-bit
 //                                   words, low 7 bits first (the name's
