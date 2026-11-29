@@ -1714,7 +1714,7 @@ static void functRec([[maybe_unused]] uint8_t button, uint8_t state)
 // settings, Rec + Params keeps the scene as them. Params goes back to what was
 // playing before the first scene. From any other page a tap also opens the
 // scene's Params page, and tapping the scene that's playing only does that
-// (so its edits stay).
+// (so its edits stay), except from the Perform page, where it launches again.
 static void functScene(uint8_t button)
 {
     uint8_t scene = 0;
@@ -1750,8 +1750,10 @@ static void functScene(uint8_t button)
 
     // On the lines a scene changes and the lines stay; elsewhere it opens
     // the scene's Params page.
+    // From the Perform page the scene playing launches again (its
+    // progression too, if the Prog tool was turned off meanwhile).
     const bool onParams = EP->view == cEuclidParams::View::params || EP->view == cEuclidParams::View::lines;
-    if (!onParams && euclidScenes::active() == scene)
+    if (!onParams && EP->view != cEuclidParams::View::perform && euclidScenes::active() == scene)
     {
         EP->setView(cEuclidParams::View::params);
         EP->setDefaultScreenFunct();
