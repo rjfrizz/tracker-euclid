@@ -28,8 +28,8 @@
 //        35 seqKeyMode, transpose + 64, homeRoot, homeScale
 //        39 name (euclid::channelName index; 0 = none)
 //        40 tieMask (2 bytes, little-endian), chord, chordChance
-//        44 output (euclid::ChannelOutput; 0 = MIDI), sample instrument, then
-//           2 reserved (0s; files before version 9 have 0s here too)
+//        44 output (euclid::ChannelOutput; 0 = MIDI), sample instrument, chord
+//           spread, voice leading (bit 0) (0s in files from before them)
 //        48 4 modulators of 14 bytes: dest, shape, amount + 128, rate,
 //           phase, target, steps, pulses, rotation, division, autoRotate,
 //           length, cc, then delay (bits 0-3) and fade (bits 4-7), 0 in

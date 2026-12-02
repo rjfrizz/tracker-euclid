@@ -5,7 +5,9 @@
 #include "euclid/euclidEngine.h"
 #include "scales.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <set>
 #include <vector>
@@ -2051,9 +2053,171 @@ static void testChordSpread()
     CHECK(std::string(chordSpreadName(0)) == "Close" && std::string(chordSpreadName(3)) == "Widest");
 }
 
+static int pcsOf(const uint8_t* n, int count)
+{
+    int mask = 0;
+    for (int i = 0; i < count; i++)
+        mask |= 1 << (n[i] % 12);
+    return mask;
+}
+static int lowest(const uint8_t* n, int count)
+{
+    int lo = 127;
+    for (int i = 0; i < count; i++)
+        lo = n[i] < lo ? n[i] : lo;
+    return lo;
+}
+static int upperMovement(const uint8_t* a, const uint8_t* b, int count)
+{
+    // Both sorted, without the lowest: how far the upper voices moved.
+    std::vector<int> x(a, a + count), y(b, b + count);
+    std::sort(x.begin(), x.end());
+    std::sort(y.begin(), y.end());
+    int total = 0;
+    for (int i = 1; i < count; i++)
+        total += std::abs(x[i] - y[i]);
+    return total;
+}
+
+// Voice leading: the bass and the chord's notes stay, the upper voices go
+// to the places nearest the last chord's.
+static void testVoiceLeadChord()
+{
+    // C (C4 E4 G4) to F stacked in root position (F4 A4 C5): F stays the
+    // bass; A and C find E and G's places: A4, C5 (as given; nothing nearer).
+    const uint8_t c[3] = {60, 64, 67};
+    uint8_t f[3] = {65, 69, 72};
+    voiceLeadChord(c, 3, f, 3);
+    CHECK(f[0] == 65 && f[1] == 69 && f[2] == 72);
+
+    // G7 (G3 B3 D4 F4) to C7 in root position (C4 E4 G4 Bb4): the upper
+    // voices move by step (B->C is the bass's; D->E? no: F->E, D->...): the
+    // result keeps C as bass, the same notes, moves less than as given, and
+    // every upper voice is above the bass.
+    const uint8_t g7[4] = {55, 59, 62, 65};
+    uint8_t c7[4] = {60, 64, 67, 70};
+    const uint8_t given[4] = {60, 64, 67, 70};
+    voiceLeadChord(g7, 4, c7, 4);
+    CHECK(c7[0] == 60);
+    CHECK(pcsOf(c7, 4) == pcsOf(given, 4));
+    CHECK(upperMovement(g7, c7, 4) <= upperMovement(g7, given, 4));
+    for (int i = 1; i < 4; i++)
+        CHECK(c7[i] > 60);
+
+    // A root-position walk round the circle of fifths, led each time: the
+    // chords' notes are right, the bass is the given root, nothing drifts
+    // more than an octave from where the chords were given, and the upper
+    // voices move less in all than the blocks do.
+    uint8_t prev[3] = {60, 64, 67};
+    uint8_t prevBlock[3] = {60, 64, 67};
+    int ledMoves = 0, blockMoves = 0;
+    const int roots[] = {65, 59, 64, 57, 62, 55, 60, 65, 59, 64, 57, 62, 55, 60}; // F B E A D G C...
+    for (int root : roots)
+    {
+        // Diatonic triads in C major: stacked thirds in the key.
+        static const int major[7] = {0, 2, 4, 5, 7, 9, 11};
+        int deg = 0;
+        for (int d = 0; d < 7; d++)
+            if (major[d] == root % 12)
+                deg = d;
+        uint8_t block[3];
+        for (int t = 0; t < 3; t++)
+        {
+            const int d = deg + 2 * t;
+            block[t] = static_cast<uint8_t>(root - major[deg] + major[d % 7] + 12 * (d / 7));
+        }
+        uint8_t led[3] = {block[0], block[1], block[2]};
+        voiceLeadChord(prev, 3, led, 3);
+        CHECK(pcsOf(led, 3) == pcsOf(block, 3));
+        CHECK(lowest(led, 3) == block[0]);
+        int sumLed = 0, sumBlock = 0;
+        for (int t = 1; t < 3; t++)
+        {
+            sumLed += led[t];
+            sumBlock += block[t];
+        }
+        CHECK(std::abs(sumLed - sumBlock) / 2 <= 12);
+        ledMoves += upperMovement(prev, led, 3);
+        blockMoves += upperMovement(prevBlock, block, 3);
+        for (int t = 0; t < 3; t++)
+        {
+            prev[t] = led[t];
+            prevBlock[t] = block[t];
+        }
+    }
+    CHECK(ledMoves < blockMoves);
+
+    // Triad to seventh (more voices than before) and back: still the chord's
+    // notes, the bass kept, no two voices on one note.
+    uint8_t seventh[4] = {62, 65, 69, 72}; // Dm7
+    voiceLeadChord(c, 3, seventh, 4);
+    CHECK(pcsOf(seventh, 4) == ((1 << 2) | (1 << 5) | (1 << 9) | (1 << 0)) && seventh[0] == 62);
+    for (int i = 0; i < 4; i++)
+        for (int j = i + 1; j < 4; j++)
+            CHECK(seventh[i] != seventh[j]);
+    uint8_t back[3] = {67, 71, 74}; // G
+    voiceLeadChord(seventh, 4, back, 3);
+    CHECK(pcsOf(back, 3) == ((1 << 7) | (1 << 11) | (1 << 2)) && back[0] == 67);
+
+    // Nothing to lead from, or a single note: left alone.
+    uint8_t alone[3] = {60, 64, 67};
+    voiceLeadChord(c, 1, alone, 3);
+    CHECK(alone[0] == 60 && alone[1] == 64 && alone[2] == 67);
+}
+
+// On a channel: a SEQ of C F G C playing triads moves its upper voices less
+// with voice leading on, the same notes (by pitch class) and bass either way.
+static void testVoiceLeadOnAChannel()
+{
+    auto chords = [](bool lead) {
+        Engine e = makeSeqEngine(Key{0, 2}, {60, 65, 67, 60});
+        Expression x = e.getExpression(0);
+        x.chord = ChordType::triad;
+        x.chordChance = 100;
+        x.voiceLead = lead;
+        e.setExpression(0, x);
+        reset();
+        e.start();
+        run(e, 48 * 8);
+        e.stop();
+        std::vector<std::vector<uint8_t>> out;
+        uint32_t at = 0xFFFFFFFF;
+        for (auto& ev : events)
+            if (ev.on && ev.channel == 1)
+            {
+                if (ev.tick != at)
+                    out.push_back({});
+                at = ev.tick;
+                out.back().push_back(ev.note);
+            }
+        return out;
+    };
+    const auto block = chords(false), led = chords(true);
+    CHECK(block.size() == 8 && led.size() == 8);
+    if (block.size() != 8 || led.size() != 8)
+        return;
+    int blockMoves = 0, ledMoves = 0;
+    for (size_t i = 0; i < 8; i++)
+    {
+        CHECK(block[i].size() == 3 && led[i].size() == 3);
+        CHECK(pcsOf(block[i].data(), 3) == pcsOf(led[i].data(), 3));
+        CHECK(lowest(block[i].data(), 3) == lowest(led[i].data(), 3));
+        if (i > 0)
+        {
+            blockMoves += upperMovement(block[i - 1].data(), block[i].data(), 3);
+            ledMoves += upperMovement(led[i - 1].data(), led[i].data(), 3);
+        }
+    }
+    CHECK(ledMoves < blockMoves);
+    // The first chord, with nothing before it, is as given.
+    CHECK(block[0] == led[0]);
+}
+
 int main()
 {
     testChordSpread();
+    testVoiceLeadChord();
+    testVoiceLeadOnAChannel();
     testShiftPerStepDriftsAgainstTheRhythm();
     testShiftPerPulseSkipsRests();
     testShiftPerCycleHoldsForTheCycle();

@@ -575,8 +575,30 @@ static void testChangeCount()
     CHECK(e.getChangeCount() > c2);
 }
 
+// Voice leading saves with the set; older files (a 0 there) load with it off.
+static void testVoiceLeadSaves()
+{
+    Engine a = makeEngine();
+    fill(a);
+    Expression x = a.getExpression(3);
+    x.voiceLead = true;
+    a.setExpression(3, x);
+    uint8_t buf[kSetFileSize];
+    CHECK(serializeSet(a, 0, buf, sizeof(buf)) == kSetFileSize);
+    Engine b = makeEngine();
+    CHECK(deserializeSet(b, buf, sizeof(buf)));
+    CHECK(b.getExpression(3).voiceLead && !b.getExpression(2).voiceLead);
+    // As a file from before it: the byte is 0.
+    buf[kSetHeaderSize + 3 * kSetChannelSize + 47] = 0;
+    const uint32_t crc = crc32(buf, kSetFileSize - 4);
+    for (int i = 0; i < 4; i++)
+        buf[kSetFileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+    CHECK(deserializeSet(b, buf, sizeof(buf)) && !b.getExpression(3).voiceLead);
+}
+
 int main()
 {
+    testVoiceLeadSaves();
     testCrcKnownValue();
     testRoundTrip();
     testLoadsVersion1();

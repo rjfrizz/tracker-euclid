@@ -130,6 +130,165 @@ void spreadChord(uint8_t* notes, uint8_t count, uint8_t spread)
     }
 }
 
+namespace
+{
+// The place for pitch class `pc` nearest `note` (an octave either way).
+int nearestOf(int pc, int note)
+{
+    int d = ((pc - note) % 12 + 12) % 12; // 0..11 up
+    if (d > 6)
+        d -= 12;
+    return note + d;
+}
+
+struct LeadSearch
+{
+    int pcs[kMaxVoices];   // the new upper voices' pitch classes
+    int from[kMaxVoices];  // the last chord's upper voices, low to high
+    int n = 0;
+    int bass = 0;
+    int best = 1 << 30;
+    int bestNotes[kMaxVoices];
+    int trial[kMaxVoices];
+    bool used[kMaxVoices] = {};
+
+    // Voice i of the last chord takes one of the pitch classes left; the
+    // first assignment with the least movement wins (low voices to low
+    // notes first, so ties keep the voices' order).
+    void search(int i, int cost)
+    {
+        if (cost >= best)
+            return;
+        if (i == n)
+        {
+            best = cost;
+            for (int k = 0; k < n; k++)
+                bestNotes[k] = trial[k];
+            return;
+        }
+        for (int j = 0; j < n; j++)
+        {
+            if (used[j])
+                continue;
+            int note = nearestOf(pcs[j], from[i]);
+            while (note <= bass)
+                note += 12;
+            const int move = note > from[i] ? note - from[i] : from[i] - note;
+            used[j] = true;
+            trial[i] = note;
+            search(i + 1, cost + move);
+            used[j] = false;
+        }
+    }
+};
+
+void sortNotes(int* v, int n)
+{
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && v[j] < v[j - 1]; j--)
+        {
+            const int t = v[j];
+            v[j] = v[j - 1];
+            v[j - 1] = t;
+        }
+}
+} // namespace
+
+void voiceLeadChord(const uint8_t* from, uint8_t fromCount, uint8_t* notes, uint8_t count)
+{
+    if (count < 2 || fromCount < 2 || count > kMaxVoices || fromCount > kMaxVoices)
+        return;
+    // The new chord's bass (its lowest note) stays; the rest are voiced.
+    int low = 0;
+    for (int i = 1; i < count; i++)
+        if (notes[i] < notes[low])
+            low = i;
+    const int bass = notes[low];
+    int given[kMaxVoices], n = 0, sum = 0;
+    for (int i = 0; i < count; i++)
+        if (i != low)
+        {
+            given[n++] = notes[i];
+            sum += notes[i];
+        }
+    int last[kMaxVoices];
+    for (int i = 0; i < fromCount; i++)
+        last[i] = from[i];
+    sortNotes(last, fromCount);
+    const int lastUpper = fromCount - 1; // its lowest was its bass
+
+    int placed[kMaxVoices];
+    if (n == lastUpper)
+    {
+        LeadSearch s;
+        s.n = n;
+        s.bass = bass;
+        for (int i = 0; i < n; i++)
+        {
+            s.pcs[i] = given[i] % 12;
+            s.from[i] = last[i + 1];
+        }
+        s.search(0, 0);
+        for (int i = 0; i < n; i++)
+            placed[i] = s.bestNotes[i];
+    }
+    else
+    {
+        // Not as many voices: each note goes nearest whichever last voice
+        // it's closest to.
+        for (int i = 0; i < n; i++)
+        {
+            int best = -1, bestMove = 1 << 30;
+            for (int j = 1; j < fromCount; j++)
+            {
+                int note = nearestOf(given[i] % 12, last[j]);
+                while (note <= bass)
+                    note += 12;
+                const int move = note > last[j] ? note - last[j] : last[j] - note;
+                if (move < bestMove)
+                {
+                    bestMove = move;
+                    best = note;
+                }
+            }
+            placed[i] = best;
+        }
+    }
+
+    // Kept near where the chord was given (its octave and spread), an octave
+    // at a time, and above the bass.
+    for (int pass = 0; pass < 3; pass++)
+    {
+        int now = 0;
+        for (int i = 0; i < n; i++)
+            now += placed[i];
+        const int drift = (now - sum) / n;
+        int shift = drift > 7 ? -12 : (drift < -7 ? 12 : 0);
+        if (shift == 0)
+            break;
+        for (int i = 0; i < n; i++)
+            if (placed[i] + shift <= bass)
+                shift = 0;
+        if (shift == 0)
+            break;
+        for (int i = 0; i < n; i++)
+            placed[i] += shift;
+    }
+
+    // No two voices on one note, nothing past MIDI's top.
+    sortNotes(placed, n);
+    for (int i = 1; i < n; i++)
+        if (placed[i] <= placed[i - 1])
+            placed[i] += 12;
+    for (int i = 0; i < n; i++)
+        while (placed[i] > 127)
+            placed[i] -= 12;
+
+    for (int i = 0, k = 0; i < count; i++)
+        if (i != low)
+            notes[i] = static_cast<uint8_t>(placed[k++]);
+}
+
 uint8_t chordSteps(ChordType t, uint8_t* steps)
 {
     static const uint8_t kTriad[] = { 0, 2, 4 };
@@ -705,6 +864,7 @@ void Engine::resetChannelPosition(Channel& c)
         c.cyclePulses = -1;
     }
     c.stepDivision = c.active.division;
+    c.leadCount = 0; // voice leading starts afresh
 }
 
 void Engine::closeNote(Channel& c)
@@ -1745,6 +1905,16 @@ void Engine::triggerStep(Channel& c)
         const uint8_t spread = chordForced >= 0 && over >= 0 ? static_cast<uint8_t>(over) : c.expr.chordSpread;
         if (spread > 0 && count > 1)
             spreadChord(notes, count, spread);
+    }
+    // Voice leading: from the last chord this channel voiced (single notes
+    // in between don't count, so it leads on from there).
+    if (count > 1)
+    {
+        if (c.expr.voiceLead && c.leadCount > 1)
+            voiceLeadChord(c.leadNotes, c.leadCount, notes, count);
+        for (uint8_t i = 0; i < count; i++)
+            c.leadNotes[i] = notes[i];
+        c.leadCount = count;
     }
 
     if (!c.expr.enabled || c.expr.muted || !outputEnabled)

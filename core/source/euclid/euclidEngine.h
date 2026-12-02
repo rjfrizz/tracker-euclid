@@ -98,6 +98,13 @@ const char* chordTypeName(ChordType t);
 constexpr uint8_t kMaxSpread = 3;
 const char* chordSpreadName(uint8_t spread); // Close, Open, Wide, Widest
 void spreadChord(uint8_t* notes, uint8_t count, uint8_t spread);
+// Voice leading: a chord's notes moved, each by octaves, to the voicing
+// nearest the last chord's (`from`): the lowest note stays where it is (the
+// bass line is the channel's own); the others keep their pitch classes and go
+// to the places that move the voices least in all (as the last chord's upper
+// voices to these, one each, when they have as many). Kept within a fifth of
+// where they were given, so the chords don't creep up or down.
+void voiceLeadChord(const uint8_t* from, uint8_t fromCount, uint8_t* notes, uint8_t count);
 // Scale steps above the note for each tone, the first always 0.
 uint8_t chordSteps(ChordType t, uint8_t* steps);
 
@@ -387,6 +394,7 @@ struct Expression
     ChordType chord = ChordType::single;
     uint8_t chordChance = 100; // percent of pulses that play the chord
     uint8_t chordSpread = 0;   // 0 close .. kMaxSpread: its notes apart by octaves
+    bool voiceLead = false;    // each chord voiced nearest the last (voiceLeadChord)
 
     // Where the notes go: MIDI (the channel's MIDI channel), or the
     // project's sample instrument on the audio track of the same number. A
@@ -790,6 +798,8 @@ class Engine
         bool openSampler = false; // the open note is on the audio track
         uint8_t lastNotes[kMaxVoices] = {};
         uint8_t lastCount = 0;
+        uint8_t leadNotes[kMaxVoices] = {}; // the last chord, as voiced (voice leading's from)
+        uint8_t leadCount = 0;
         uint32_t notesPlayed = 0;
         uint16_t gateRemaining = 0;
 
