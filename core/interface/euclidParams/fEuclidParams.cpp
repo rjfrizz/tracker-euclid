@@ -465,6 +465,9 @@ void cEuclidParams::changeParam(int16_t delta)
         case paramChordSpread:
             setRowValue(paramChordSpread, rowValue(paramChordSpread, false) + step);
             return;
+        case paramVoiceLead:
+            setRowValue(paramVoiceLead, step > 0 ? 1 : 0);
+            return;
         case paramName:
             setRowValue(paramName, clampInt(rowValue(paramName, false) + step, 0, euclid::channelNameCount() - 1));
             return;

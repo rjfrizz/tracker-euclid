@@ -24,6 +24,7 @@ class cEuclidParams : public ModuleBase
         paramChord,
         paramChordChance,
         paramChordSpread,
+        paramVoiceLead,
         paramNoteOrder,
         paramKey,
         paramOwnRoot,
@@ -92,7 +93,7 @@ class cEuclidParams : public ModuleBase
     bool isShiftSettings() const { return view == View::shift && shiftSettings; }
     // The Note page's settings list (Note again): the Params page's note
     // settings, row by row.
-    static constexpr uint8_t kNoteParamCount = 11;
+    static constexpr uint8_t kNoteParamCount = 12;
     static const uint8_t kNoteParams[kNoteParamCount];
     bool notesSettings = false;
     bool isNoteSettings() const { return view == View::notes && notesSettings; }
