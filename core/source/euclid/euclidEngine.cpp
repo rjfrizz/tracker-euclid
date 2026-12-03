@@ -1335,6 +1335,33 @@ uint8_t scaleIntervals(const Key& key, uint8_t* intervals)
 }
 } // namespace
 
+// The note order (SEQ's Fwd, Back, Pong, Rand) on a scale or arp run: Fwd
+// as the mode says (up, or up and down), Back the other way round (down, or
+// down and up), Pong up and down whichever, Rand anywhere in the run.
+int16_t Engine::advanceRun(Channel& c, int16_t i, int16_t n, bool upDown)
+{
+    if (n <= 1)
+        return 0;
+    const NoteDirection dir = c.active.direction;
+    if (dir == NoteDirection::random)
+        return static_cast<int16_t>(out.randomBelow ? out.randomBelow(static_cast<uint8_t>(n < 255 ? n : 255)) : 0);
+    if (dir == NoteDirection::pingPong || upDown)
+    {
+        // Bouncing: degreeDir starts at +1 (up), so Back flips its sense.
+        const int sign = dir == NoteDirection::backward ? -1 : 1;
+        int step = sign * c.degreeDir;
+        if (i + step >= n || i + step < 0)
+        {
+            c.degreeDir = static_cast<int8_t>(-c.degreeDir);
+            step = -step;
+        }
+        return static_cast<int16_t>(i + step);
+    }
+    if (dir == NoteDirection::backward)
+        return static_cast<int16_t>(i == 0 ? n - 1 : i - 1);
+    return static_cast<int16_t>((i + 1) % n);
+}
+
 uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
 {
     // Voiced by a progression: the line in its home key (voiceNotes finds
@@ -1383,14 +1410,7 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
         // counting up the scale, so that still lands on the right note.
         notes[0] = noteFor(steps[i % perOctave] + len * (i / perOctave));
 
-        if (c.active.mode == NoteMode::arpUp)
-            i = static_cast<int16_t>((i + 1) % tones);
-        else if (tones > 1)
-        {
-            if (i + c.degreeDir >= tones || i + c.degreeDir < 0)
-                c.degreeDir = static_cast<int8_t>(-c.degreeDir);
-            i = static_cast<int16_t>(i + c.degreeDir);
-        }
+        i = advanceRun(c, i, tones, c.active.mode == NoteMode::arpUpDown);
         return 1;
     }
 
@@ -1435,16 +1455,8 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
 
     const int16_t played = d;
 
-    if (c.active.mode == NoteMode::scaleUp)
-    {
-        d = static_cast<int16_t>((d + 1) % range);
-    }
-    else if (c.active.mode == NoteMode::scaleUpDown && range > 1)
-    {
-        if (d + c.degreeDir >= range || d + c.degreeDir < 0)
-            c.degreeDir = static_cast<int8_t>(-c.degreeDir);
-        d = static_cast<int16_t>(d + c.degreeDir);
-    }
+    if (c.active.mode == NoteMode::scaleUp || c.active.mode == NoteMode::scaleUpDown)
+        d = advanceRun(c, d, range, c.active.mode == NoteMode::scaleUpDown);
 
     // A chord stacks scale steps on the chosen note; chord tones may reach
     // above the range.

@@ -323,7 +323,7 @@ struct Shift
 };
 
 // More Shift lanes, beside the pitch one: each step sets the channel's
-// mode, division, note order (SEQ), chord, sample instrument (sampler
+// mode, division, note order (SEQ, scales and arps), chord, sample instrument (sampler
 // output; 0-based) or pulses (that cycle's, in the rhythm's steps; more than
 // the steps play every step) for the notes it applies to, or
 // is kLaneNone (the channel's own setting). Each lane has its own length and
@@ -928,6 +928,10 @@ class Engine
     HeldNotes heldNotes = HeldNotes::releaseClashing;
     Key heardKey;          // the key the held notes were played in
     void releaseHeld();    // the key changed: per heldNotes
+    // A scale or arp run's next place (0..n-1) from i: up, or up and down,
+    // turned round by the channel's note order (Back), bouncing (Pong) or
+    // anywhere (Rand).
+    int16_t advanceRun(Channel& c, int16_t i, int16_t n, bool upDown);
     uint8_t progQueued = 0; // 1: start progQueue at the launch point, 2: stop
     Progression progQueue;
     bool voicedFor(const Channel& c) const;

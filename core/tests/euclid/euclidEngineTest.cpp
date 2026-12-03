@@ -2281,9 +2281,49 @@ static void testHeldNotesAtAKeyChange()
     CHECK(Engine().getHeldNotes() == HeldNotes::releaseClashing);
 }
 
+// Note order on the generated runs: Back descends a scale or arp, Pong
+// bounces a one-way run, Rand plays scale notes in no order; Fwd as before.
+static void testOrderOnScalesAndArps()
+{
+    auto play = [](NoteMode mode, NoteDirection dir, int n, uint8_t (*below)(uint8_t) = zeroBelow) {
+        reset();
+        Engine e = makeGeneratedEngine(mode, below);
+        e.setGlobalKey(Key{0, 2}); // C major
+        e.setDirection(0, dir);
+        e.start();
+        run(e, 48 * static_cast<uint32_t>(n));
+        e.stop();
+        return playedNotes();
+    };
+    CHECK((play(NoteMode::scaleUp, NoteDirection::forward, 8) == std::vector<uint8_t>{36, 38, 40, 41, 43, 45, 47, 36}));
+    CHECK((play(NoteMode::scaleUp, NoteDirection::backward, 8) == std::vector<uint8_t>{36, 47, 45, 43, 41, 40, 38, 36}));
+    CHECK((play(NoteMode::scaleUp, NoteDirection::pingPong, 10) ==
+           std::vector<uint8_t>{36, 38, 40, 41, 43, 45, 47, 45, 43, 41}));
+    // Up and down, the other way round: down first (from the bottom, it
+    // turns at once), then up.
+    const auto downUp = play(NoteMode::scaleUpDown, NoteDirection::backward, 9);
+    CHECK((downUp == std::vector<uint8_t>{36, 38, 40, 41, 43, 45, 47, 45, 43}));
+    // Random: scale notes, not a run.
+    const auto rand = play(NoteMode::scaleUp, NoteDirection::random, 16, lcgBelow);
+    bool allIn = true, ordered = true;
+    for (size_t i = 0; i < rand.size(); i++)
+    {
+        allIn &= inScale(rand[i], 0, 2);
+        if (i > 0 && rand[i] != (rand[i - 1] == 47 ? 36 : 0) && rand[i] <= rand[i - 1])
+            ordered = false;
+    }
+    CHECK(allIn && !ordered);
+    // Arps: Back descends the chord's tones.
+    const auto arp = play(NoteMode::arpUp, NoteDirection::backward, 5);
+    CHECK(arp.size() == 5 && arp[1] > arp[2] && arp[2] > arp[3]);
+    const auto arpFwd = play(NoteMode::arpUp, NoteDirection::forward, 4);
+    CHECK(arpFwd.size() == 4 && arpFwd[0] < arpFwd[1] && arpFwd[1] < arpFwd[2]);
+}
+
 int main()
 {
     testChordSpread();
+    testOrderOnScalesAndArps();
     testHeldNotesAtAKeyChange();
     testVoiceLeadChord();
     testVoiceLeadOnAChannel();
