@@ -50,7 +50,8 @@
 //        off, held notes at a key change (euclid::HeldNotes; 0 release the
 //        clashing ones, in files from before it), then its name (16
 //        bytes), count and 16 slots of
-//        root, scale and beats; 0s to 72 bytes
+//        root, scale and beats, then a key change's once (bit 0; 0 in files
+//        from before it: round and round); 0s to 72 bytes
 //   3048 CRC-32 (little-endian) of bytes 0-3047
 //
 // Older files still load, and the fields they don't have get defaults:
@@ -91,6 +92,8 @@ constexpr size_t kSetShiftOffset = 104;
 constexpr size_t kSetModSize = 14;
 constexpr size_t kSetProgOffset = kSetHeaderSize + kChannels * kSetChannelSize;
 constexpr size_t kSetProgSize = 72;
+constexpr size_t kSetProgOnce = 5 + kProgNameLength + 3 * kProgSlots; // into the block: 69
+static_assert(kSetProgOnce < kSetProgSize, "the progression block's once");
 constexpr size_t kSetFileSize = kSetProgOffset + kSetProgSize + 4;
 
 // Version 11, read only.

@@ -1447,6 +1447,39 @@ static void testProgression()
         CHECK(progressionPreset(i).count > 0 && progressionPreset(i).name[0] != 0);
 }
 
+// Key changes play once: when the last chord comes, that's the key, and it
+// stays (no going round, no going back home).
+static void testKeyChange()
+{
+    Engine e = makeSeqEngine(Key{0, 2}, {60}); // C major
+    for (uint8_t i = 0; i < keyChangeCount(); i++)
+        CHECK(keyChange(i).once && keyChange(i).count > 1 && keyChange(i).name[0] != 0);
+    for (uint8_t i = 0; i < progressionPresetCount(); i++)
+        CHECK(!progressionPreset(i).once);
+    const Progression* up3 = nullptr;
+    for (uint8_t i = 0; i < keyChangeCount(); i++)
+        if (std::string(keyChange(i).name) == "Up a 3rd")
+            up3 = &keyChange(i);
+    CHECK(up3 != nullptr && up3->count == 3); // I (8 beats), I Lydian (4), III (4)
+    reset();
+    e.start();
+    e.startProgression(*up3);
+    run(e, 192 * 12); // the I and the Lydian I
+    CHECK(e.isProgressing() && e.getProgressionSlot() == 1 && e.getLiveGlobalKey().root == 0);
+    run(e, 1); // the III: E major, to stay
+    CHECK(!e.isProgressing());
+    CHECK(e.getLiveGlobalKey().root == 4 && e.getLiveGlobalKey().scale == 2);
+    CHECK(e.getSavedGlobalKey().root == 4);
+    run(e, 192 * 16);
+    CHECK(!e.isProgressing() && e.getLiveGlobalKey().root == 4);
+    // Turned off before it lands: back where it started, as any progression.
+    e.startProgression(*up3);
+    run(e, 192 * 2);
+    e.stopProgression();
+    CHECK(e.getLiveGlobalKey().root == 4);
+    e.stop();
+}
+
 // A channel keeping its own key isn't reached by the Perform page's chord
 // or mode.
 static void testOwnKeyIgnoresOverrides()
@@ -2445,6 +2478,7 @@ int main()
     testPulseBoost();
     testOverrideMasks();
     testProgression();
+    testKeyChange();
     testOwnKeyIgnoresOverrides();
     testProgressionVoicing();
     testNotePoolAndLastNotes();

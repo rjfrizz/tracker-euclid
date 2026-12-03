@@ -172,6 +172,16 @@ void cEuclidParams::update()
         }
     }
 
+    // A key change landed: its last chord is the key now, and stays.
+    if (euclidEngine.getKeyChangesLanded() != lastKeyChangesLanded)
+    {
+        lastKeyChangesLanded = euclidEngine.getKeyChangesLanded();
+        const euclid::Key k = euclidEngine.getActiveGlobalKey();
+        char text[40];
+        snprintf(text, sizeof(text), "Now in %s %s", euclid::rootName(k.root), euclid::scaleName(k.scale));
+        showMessage(text);
+    }
+
     // The Perform page follows freeze and the progression (Stop unfreezes).
     if (view == View::perform &&
         (euclidEngine.isFrozen() != lastPerformFrozen || euclidEngine.getMorph() != lastPerformMorph ||

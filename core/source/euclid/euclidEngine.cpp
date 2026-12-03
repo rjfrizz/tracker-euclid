@@ -2658,6 +2658,50 @@ const PresetDef kPresets[] = {
     { "i-iv-V minor", 3, { { 0, kMelMin, 4 }, { 5, kDor, 2 }, { 7, kPhrDom, 2 } } },
 };
 constexpr uint8_t kPresetCount = sizeof(kPresets) / sizeof(kPresets[0]);
+
+// Key changes: played once, the last chord the new key (Progression::once).
+// Long vamps (a bar or two a chord), modal colour (Dorian, Mixolydian,
+// Lydian) more than plain major and minor, gospel plagal motion (I-IV,
+// I-bVII-IV), and moves made through a shared pedal or scale rather than a
+// dominant's push: a vamp's bVII becoming home, Lydian's #4 opening onto the
+// fifth, a side-slip by a half step.
+const PresetDef kKeyChanges[] = {
+    // A minor Dorian vamp leaning on its bVII until the bVII is home (Koln).
+    { "Koln to bVII", 4, { { 0, kDor, 8 }, { 10, kMix, 8 }, { 0, kDor, 4 }, { 10, kMix, 4 } } },
+    // Gospel: rocking I and IV a while, the I turning dominant, then the IV
+    // is home.
+    { "Gospel to IV", 5, { { 0, kMaj, 8 }, { 5, kMaj, 8 }, { 0, kMaj, 4 }, { 0, kMix, 4 }, { 5, kMaj, 4 } } },
+    // The Mixolydian rock of I, bVII and IV, settling on bVII.
+    { "bVII home", 4, { { 0, kMaj, 8 }, { 10, kMaj, 8 }, { 5, kMaj, 4 }, { 10, kMaj, 4 } } },
+    // The tonic brightened to Lydian (its #4 the fifth's leading note).
+    { "Lydian to V", 4, { { 0, kMaj, 8 }, { 0, kLyd, 8 }, { 2, kMix, 4 }, { 7, kMaj, 4 } } },
+    // Folk drift down to the relative minor, Dorian.
+    { "Drift to vi", 4, { { 0, kMaj, 8 }, { 5, kMaj, 4 }, { 4, kPhr, 4 }, { 9, kDor, 4 } } },
+    // Minor opening out to its relative major, in Lydian light.
+    { "Minor to III", 4, { { 0, kDor, 8 }, { 8, kLyd, 4 }, { 10, kMix, 4 }, { 3, kLyd, 4 } } },
+    // The vamp sliding up a half step through its new dominant.
+    { "Half-step slip", 4, { { 0, kMaj, 8 }, { 0, kMix, 4 }, { 8, kMix, 4 }, { 1, kLyd, 4 } } },
+    // Mixolydian darkening to minor through bVI and bVII.
+    { "Darken", 4, { { 0, kMix, 8 }, { 8, kLyd, 4 }, { 10, kMix, 4 }, { 0, kMin, 4 } } },
+    // Up a step: a suspended V, then the new key's own V.
+    { "Up a step, sus", 4, { { 0, kMaj, 8 }, { 7, kMix, 4 }, { 9, kMix, 4 }, { 2, kMaj, 4 } } },
+    // A common-tone lift up a major third.
+    { "Up a 3rd", 3, { { 0, kMaj, 8 }, { 0, kLyd, 4 }, { 4, kMaj, 4 } } },
+};
+constexpr uint8_t kKeyChangeCount = sizeof(kKeyChanges) / sizeof(kKeyChanges[0]);
+
+void buildProgression(Progression& p, const PresetDef& d)
+{
+    for (int k = 0; k < kProgNameLength - 1 && d.name[k] != 0; k++)
+        p.name[k] = d.name[k];
+    p.count = d.count;
+    for (uint8_t k = 0; k < d.count; k++)
+    {
+        p.slot[k].root = d.slots[k][0];
+        p.slot[k].scale = d.slots[k][1];
+        p.slot[k].beats = d.slots[k][2];
+    }
+}
 } // namespace
 
 uint8_t progressionPresetCount()
@@ -2674,17 +2718,27 @@ const Progression& progressionPreset(uint8_t i)
         i = 0;
     if (!ready[i])
     {
-        Progression& p = built[i];
-        const PresetDef& d = kPresets[i];
-        for (int k = 0; k < kProgNameLength - 1 && d.name[k] != 0; k++)
-            p.name[k] = d.name[k];
-        p.count = d.count;
-        for (uint8_t k = 0; k < d.count; k++)
-        {
-            p.slot[k].root = d.slots[k][0];
-            p.slot[k].scale = d.slots[k][1];
-            p.slot[k].beats = d.slots[k][2];
-        }
+        buildProgression(built[i], kPresets[i]);
+        ready[i] = true;
+    }
+    return built[i];
+}
+
+uint8_t keyChangeCount()
+{
+    return kKeyChangeCount;
+}
+
+const Progression& keyChange(uint8_t i)
+{
+    static Progression built[kKeyChangeCount];
+    static bool ready[kKeyChangeCount] = {};
+    if (i >= kKeyChangeCount)
+        i = 0;
+    if (!ready[i])
+    {
+        buildProgression(built[i], kKeyChanges[i]);
+        built[i].once = true;
         ready[i] = true;
     }
     return built[i];
@@ -2734,6 +2788,13 @@ void Engine::applyProgSlotLocked()
     globalActive = k;
     globalDirty = false;
     progBeatsLeft = s.beats < 1 ? 1 : s.beats;
+    // A key change's last chord: the new key, to stay.
+    if (progression.once && progSlot + 1 >= progression.count)
+    {
+        progressing = false;
+        keyChangesLanded++;
+        changeCount++;
+    }
 }
 
 void Engine::startProgression(const Progression& p)

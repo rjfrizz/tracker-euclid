@@ -335,6 +335,7 @@ class cEuclidParams : public ModuleBase
     uint8_t performProgSlot = 0;
     uint8_t lastPerformProgSlot = 0xFF;
     bool lastPerformProg = false;
+    uint16_t lastKeyChangesLanded = 0;
     uint16_t lastActiveKey = 0xFFFF; // root and scale playing, for the title
     bool editPerformProg(); // the progression to edit: a user one (a preset is copied first)
     // Walk, Arp, Scale, Chord and Pulses: the channels each reaches (bit per

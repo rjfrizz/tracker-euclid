@@ -181,6 +181,7 @@ size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t buf
                 q[6 + kProgNameLength + 3 * k] = p.slot[k].scale;
                 q[7 + kProgNameLength + 3 * k] = p.slot[k].beats;
             }
+            q[kSetProgOnce] = p.once ? 1 : 0;
         }
     }
 
@@ -476,6 +477,7 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
                 const uint8_t b = q[7 + kProgNameLength + 3 * k];
                 p.slot[k].beats = b < 1 ? 1 : (b > 16 ? 16 : b);
             }
+            p.once = (q[kSetProgOnce] & 1) != 0;
             engine.queueProgression(&p);
         }
         else if (q[0] == 2)

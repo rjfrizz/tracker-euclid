@@ -202,6 +202,12 @@ static void testSetProgression()
     CHECK(b.isProgressing() && b.getProgression().count == 2);
     CHECK(std::string(b.getProgression().name) == "Gospel I-IV");
     CHECK(b.getProgressionVoicing() == ProgVoicing::chordTones && b.getProgressionMutesLanes());
+    CHECK(!b.getProgression().once);
+    // A key change keeps its once.
+    a.startProgression(keyChange(0));
+    serializeSet(a, 0, buf, sizeof(buf), true);
+    CHECK(deserializeSet(b, buf, sizeof(buf)) && b.isProgressing() && b.getProgression().once);
+    a.startProgression(p);
     // Saved without one playing: loading stops the one that is.
     a.stopProgression();
     serializeSet(a, 0, buf, sizeof(buf), true);

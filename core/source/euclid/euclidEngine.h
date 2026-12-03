@@ -521,6 +521,9 @@ struct Progression
     char name[kProgNameLength] = {};
     uint8_t count = 0; // slots used, 0-16 (0: an empty user one)
     uint8_t kept = 0;  // slots holding chords, past count too (not saved)
+    // A key change: plays through once, and when its last chord comes the
+    // master key stays there (no longer progressing) instead of going round.
+    bool once = false;
     ProgSlot slot[kProgSlots];
 };
 // How a progression moves the channels (Follow and Offset ones; Own ones
@@ -540,6 +543,11 @@ enum class ProgVoicing : uint8_t
 // The built-in ones, modelled on solo piano improvising.
 uint8_t progressionPresetCount();
 const Progression& progressionPreset(uint8_t i);
+// Key changes (once set), in the manner of Keith Jarrett's solo concerts:
+// long vamps, modal colour, gospel plagal motion, moves through a shared
+// pedal or scale. Each ends in the new key, and stays there.
+uint8_t keyChangeCount();
+const Progression& keyChange(uint8_t i);
 // A short chord name for a slot in a key: "Am", "G7", "Ddor"...
 void progressionChordName(const ProgSlot& s, uint8_t homeRoot, char* out, size_t length);
 // User progressions: kUserProgs of them, kept in a file (euclidSets.h).
@@ -603,6 +611,9 @@ class Engine
     void stopProgression();
     void jumpProgression(uint8_t slot); // straight to that chord
     bool isProgressing() const { return progressing; }
+    // Key changes that have landed (Progression::once): counts up each time,
+    // for a screen to say so.
+    uint16_t getKeyChangesLanded() const { return keyChangesLanded; }
     const Progression& getProgression() const { return progression; }
     void setProgressionVoicing(ProgVoicing v) { progVoicing = v < ProgVoicing::count ? v : ProgVoicing::smooth; }
     ProgVoicing getProgressionVoicing() const { return progVoicing; }
@@ -929,6 +940,7 @@ class Engine
     bool morphJump = false;
     volatile int8_t modeOverride = -1;
     bool progressing = false;
+    uint16_t keyChangesLanded = 0;
     Progression progression;
     Key progHome;
     uint8_t progSlot = 0;

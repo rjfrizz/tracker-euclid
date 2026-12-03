@@ -17,8 +17,10 @@
 //   Pulses: every channel gets that many more pulses.
 //   Progression: the master key moves through a progression's chords, each
 //     on its beat, round and round (off: back to the key it started in).
-//     Built-in ones, and four of your own to edit (editing a built-in one
-//     copies it to the first empty one of yours); the pads jump to a chord.
+//     Built-in ones, key changes (played once: the last chord is the new
+//     key, and it stays), and four of your own to edit (editing a built-in
+//     one copies it to the first empty one of yours); the pads jump to a
+//     chord.
 //     Voicing: lines transposed with each chord, or kept where they are and
 //     moved to its nearest notes (Smooth, Chord tones). Pitch lanes can be
 //     off while it plays. Held notes: what a chord change does to notes
@@ -77,19 +79,27 @@ const uint8_t kFirstRow[toolCount] = { 1, 0, 1, 1, 2, 1, 1 };
 const char* const kDegrees[12] = { "I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII" };
 const char* const kNoteNames[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
 
-// Presets first, then the user ones.
+// Presets first, then the key changes (played once), then the user ones.
+uint8_t firstUserProg()
+{
+    return static_cast<uint8_t>(euclid::progressionPresetCount() + euclid::keyChangeCount());
+}
 uint8_t progCount()
 {
-    return static_cast<uint8_t>(euclid::progressionPresetCount() + euclid::kUserProgs);
+    return static_cast<uint8_t>(firstUserProg() + euclid::kUserProgs);
 }
 const euclid::Progression& progAt(uint8_t i)
 {
     const uint8_t presets = euclid::progressionPresetCount();
-    return i < presets ? euclid::progressionPreset(i) : euclidProgressions::user(static_cast<uint8_t>(i - presets));
+    if (i < presets)
+        return euclid::progressionPreset(i);
+    if (i < firstUserProg())
+        return euclid::keyChange(static_cast<uint8_t>(i - presets));
+    return euclidProgressions::user(static_cast<uint8_t>(i - firstUserProg()));
 }
 bool isUserProg(uint8_t i)
 {
-    return i >= euclid::progressionPresetCount();
+    return i >= firstUserProg();
 }
 // The key the chords are named in: the progression's home while it plays.
 uint8_t progHomeRoot()
@@ -180,6 +190,12 @@ void cEuclidParams::setPerformTool(uint8_t tool, bool on)
             }
             euclidEngine.startProgression(p);
             performProgSlot = 0;
+            if (p.once)
+            {
+                char text[40];
+                snprintf(text, sizeof(text), "Key change: %s, then it stays", p.name);
+                showMessage(text);
+            }
         }
         else
             euclidEngine.stopProgression();
@@ -234,10 +250,11 @@ bool cEuclidParams::editPerformProg()
         if (p.count != 0)
             continue;
         p = progAt(performProg);
+        p.once = false; // yours go round
         char msg[40];
         snprintf(msg, sizeof(msg), "Editing a copy: User %d", u + 1);
         showMessage(msg);
-        performProg = static_cast<uint8_t>(euclid::progressionPresetCount() + u);
+        performProg = static_cast<uint8_t>(firstUserProg() + u);
         euclidProgressions::changed();
         if (euclidEngine.isProgressing())
             euclidEngine.setProgression(p);
@@ -346,13 +363,13 @@ void cEuclidParams::changePerform(int16_t delta)
                 else if (editPerformProg())
                 {
                     euclid::Progression& p = euclidProgressions::user(
-                      static_cast<uint8_t>(performProg - euclid::progressionPresetCount()));
+                      static_cast<uint8_t>(performProg - firstUserProg()));
                     if (p.count == 0)
                     {
                         // An empty one starts with a chord on the key's root.
                         p.count = 1;
                         p.slot[0] = euclid::ProgSlot();
-                        snprintf(p.name, sizeof(p.name), "User %d", performProg - euclid::progressionPresetCount() + 1);
+                        snprintf(p.name, sizeof(p.name), "User %d", performProg - firstUserProg() + 1);
                     }
                     if (performProgSlot >= p.count)
                         performProgSlot = static_cast<uint8_t>(p.count - 1);
@@ -478,6 +495,8 @@ void cEuclidParams::refreshPerform()
             if (isUserProg(performProg))
                 snprintf(performText[1], tn, "%s",
                          p.count > 0 ? p.name : "(empty: edit to start)");
+            else if (p.once)
+                snprintf(performText[1], tn, "Key: %s", p.name);
             else
                 snprintf(performText[1], tn, "%s", p.name);
             // The chords, the one playing in brackets.
