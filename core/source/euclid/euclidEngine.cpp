@@ -1041,6 +1041,9 @@ void Engine::freeze(Engine& scratch)
         if (all)
             break;
     }
+    lock();
+    syncOctavesLocked();
+    unlock();
 }
 
 // The channel's sounding notes become these: what's gone is released, what's
@@ -1228,7 +1231,95 @@ void Engine::setMorph(int amount)
     morphAmount = amount;
     for (int ch = 0; ch < kChannels; ch++)
         morphChannel(ch, amount);
+    syncOctavesLocked();
     unlock();
+}
+
+void Engine::setFreezeOctaves(uint8_t n)
+{
+    lock();
+    freezeOctaves = n > 2 ? 2 : n;
+    syncOctavesLocked();
+    unlock();
+}
+
+// Each held channel's copies: its notes an octave or two up, those not
+// already sounding on it; what's no longer wanted released, what's new
+// struck. None when not frozen.
+void Engine::syncOctavesLocked()
+{
+    for (int ch = 0; ch < kChannels; ch++)
+    {
+        Channel& c = channels[ch];
+        uint8_t want[kMaxVoices * 2];
+        uint8_t wantCount = 0;
+        const bool held = frozen && (frozenChannels & (1u << ch)) && !c.openSampler;
+        for (uint8_t k = 1; held && k <= freezeOctaves; k++)
+            for (uint8_t i = 0; i < c.openCount && wantCount < kMaxVoices * 2; i++)
+            {
+                const int n = c.openNotes[i] + 12 * k;
+                bool skip = n > 127;
+                for (uint8_t j = 0; j < c.openCount && !skip; j++)
+                    skip = c.openNotes[j] == n;
+                for (uint8_t j = 0; j < wantCount && !skip; j++)
+                    skip = want[j] == n;
+                if (!skip)
+                    want[wantCount++] = static_cast<uint8_t>(n);
+            }
+        // Gone (or moved to another MIDI channel): released.
+        uint8_t kept = 0;
+        for (uint8_t i = 0; i < c.copyCount; i++)
+        {
+            bool still = c.copyMidiChannel == c.openMidiChannel;
+            if (still)
+            {
+                still = false;
+                for (uint8_t j = 0; j < wantCount; j++)
+                    still |= want[j] == c.copyNotes[i];
+            }
+            if (still)
+                c.copyNotes[kept++] = c.copyNotes[i];
+            else if (out.noteOff)
+                out.noteOff(c.copyNotes[i], c.copyMidiChannel);
+        }
+        c.copyCount = kept;
+        c.copyMidiChannel = c.openMidiChannel;
+        const uint8_t velocity = static_cast<uint8_t>(c.openVelocity * 3 / 4 > 0 ? c.openVelocity * 3 / 4 : 1);
+        for (uint8_t j = 0; j < wantCount; j++)
+        {
+            bool have = false;
+            for (uint8_t i = 0; i < c.copyCount; i++)
+                have |= c.copyNotes[i] == want[j];
+            if (have)
+                continue;
+            if (out.noteOn)
+                out.noteOn(want[j], velocity, c.copyMidiChannel);
+            c.copyNotes[c.copyCount++] = want[j];
+        }
+    }
+}
+
+int Engine::getHeatLevel() const
+{
+    if (heatDir == 0)
+        return 0;
+    const uint32_t span = static_cast<uint32_t>(heatBeats) * kMicroStepsPerStep * 4;
+    return heatTicks >= span ? 1000 : static_cast<int>(heatTicks * 1000 / span);
+}
+
+uint8_t Engine::rangeFor(const Channel& c) const
+{
+    const uint8_t self = static_cast<uint8_t>(1u << (&c - channels));
+    int r = c.expr.range;
+    if (boostMask & self)
+        r += rangeLift;
+    if (heatDir != 0 && (heatMask & self))
+    {
+        // Two octaves wider hot, two narrower cool, as it builds.
+        const int add = (2 * getHeatLevel() + 500) / 1000;
+        r += heatDir > 0 ? add : -add;
+    }
+    return static_cast<uint8_t>(r < 1 ? 1 : (r > 4 ? 4 : r));
 }
 
 uint8_t Engine::getMorphStep(int ch, uint8_t* stepCount) const
@@ -1286,6 +1377,7 @@ void Engine::unfreeze()
     frozenChannels = 0;
     clockHeld = false;
     morphAmount = 0;
+    syncOctavesLocked(); // the copies released
     unlock();
 }
 
@@ -1375,7 +1467,8 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
     const Key key = keyFor(c.expr, voicedFor(c) ? progHome : globalActive);
     uint8_t intervals[12];
     const uint8_t len = scaleIntervals(key, intervals);
-    const int16_t range = static_cast<int16_t>(len * c.expr.range);
+    const uint8_t octaves = rangeFor(c);
+    const int16_t range = static_cast<int16_t>(len * octaves);
 
     auto noteFor = [&](int degree) {
         int note = 12 * c.expr.octave + key.root + 12 * (degree / len) + intervals[degree % len] +
@@ -1390,7 +1483,7 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
     {
         ChordType t = c.expr.chord == ChordType::single ? ChordType::triad : c.expr.chord;
         const uint8_t perOctave = chordSteps(t, steps);
-        const int16_t tones = static_cast<int16_t>(perOctave * c.expr.range);
+        const int16_t tones = static_cast<int16_t>(perOctave * octaves);
         int16_t& i = c.degree;
         if (c.seedNote >= 0)
         {
@@ -1843,10 +1936,17 @@ void Engine::triggerStep(Channel& c)
     if (c.cyclePulses >= 0)
         cycle.pulses = c.cyclePulses < r.steps ? static_cast<uint8_t>(c.cyclePulses) : r.steps;
     const uint8_t self = static_cast<uint8_t>(1u << (&c - channels));
-    if (pulseBoost > 0 && (boostMask & self))
+    int boost = pulseBoost > 0 && (boostMask & self) ? pulseBoost : 0;
+    if (heatDir > 0 && (heatMask & self))
+    {
+        // Heat: up to six more as it builds.
+        const int hot = (6 * getHeatLevel() + 500) / 1000;
+        boost = hot > boost ? hot : boost;
+    }
+    if (boost > 0)
     {
         // The Perform page's Pulses: more of them (only so many as steps).
-        const int more = cycle.pulses + pulseBoost;
+        const int more = cycle.pulses + boost;
         cycle.pulses = more > r.steps ? r.steps : static_cast<uint8_t>(more);
     }
     // A pulse the avoided channel also starts is a rest here.
@@ -2027,10 +2127,29 @@ void Engine::triggerStep(Channel& c)
     // Modulators add to velocity, gate, chance and pitch (their values are
     // worked out once per micro-step in updateMods).
     int velocity = c.expr.velocity;
-    const bool legato = c.expr.gate >= kGateLegato;
+    bool legato = c.expr.gate >= kGateLegato;
     int gatePercent = legato ? 100 : gatePercentOf(c.expr.gate);
     int chance = c.expr.probability;
     int pitch = 0;
+    // Heat: louder and shorter (legato too) as it builds; Cool: softer,
+    // longer (to a full step) and sparser.
+    if (heatDir != 0 && (heatMask & (1u << (&c - channels))))
+    {
+        const int h = getHeatLevel(); // 0..1000
+        if (heatDir > 0)
+        {
+            velocity += (127 - velocity) * h / 1000;
+            legato = false;
+            gatePercent = gatePercent * (1000 - 6 * h / 10) / 1000;
+        }
+        else
+        {
+            velocity = velocity * (1000 - 45 * h / 100) / 1000;
+            if (!legato && gatePercent < 100)
+                gatePercent += (100 - gatePercent) * h / 1000;
+            chance = chance * (1000 - 55 * h / 100) / 1000;
+        }
+    }
     for (int k = 0; k < kModsPerChannel; k++)
     {
         const int v = c.modState[k].value;    // -1000..1000
@@ -2128,6 +2247,7 @@ void Engine::triggerStep(Channel& c)
             continue;
         if (out.noteOn)
             out.noteOn(notes[i], static_cast<uint8_t>(velocity), c.expr.midiChannel);
+        c.openVelocity = static_cast<uint8_t>(velocity);
         c.openNotes[c.openCount++] = notes[i];
         if (i == 0)
         {
@@ -2919,6 +3039,8 @@ void Engine::onMicroStep()
     // A progression's chord changes go first, on their beat, so notes
     // played on it are in the new key.
     progressionTick();
+    if (heatDir != 0 && heatTicks < 0xFFFFFF)
+        heatTicks++;
 
     const bool launchPoint = launchCounter % launchToMicroSteps(launch) == 0;
 

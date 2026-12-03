@@ -319,10 +319,10 @@ class cEuclidParams : public ModuleBase
     uint8_t selectedPerformRow = 0;
     bool lastPerformFrozen = false;
     int lastPerformMorph = 0;
-    char performText[13][48];
+    char performText[16][48];
     // The tools (a tab and a key each): Freeze, Walk, Arp, Scale, Chord,
-    // Pulses. Walk, Arp, Scale, Chord and Pulses on (bit per tool; Freeze
-    // is the engine's).
+    // Pulses, Prog, Heat. Walk, Arp, Scale, Chord, Pulses and Heat on (bit
+    // per tool; Freeze and Prog are the engine's).
     uint8_t performTab = 0;
     uint8_t performOn = 0;
     bool performArpUpDown = false;
@@ -330,6 +330,9 @@ class cEuclidParams : public ModuleBase
     uint8_t performChord = 1;  // euclid::ChordType, triad to start
     int8_t performSpread = -1; // the Chord tool's spread: -1 the channels' own
     uint8_t performPulses = 2; // Pulses adds
+    uint8_t performRange = 0;  // Pulses' range lift, octaves
+    int8_t performHeatDir = 1; // Heat: 1 heat, -1 cool
+    int lastPerformHeat = -1;  // how far it had built, shown
     // Progression: which (presets, then the user ones) and the chord edited.
     uint8_t performProg = 0;
     uint8_t performProgSlot = 0;
@@ -340,7 +343,7 @@ class cEuclidParams : public ModuleBase
     bool editPerformProg(); // the progression to edit: a user one (a preset is copied first)
     // Walk, Arp, Scale, Chord and Pulses: the channels each reaches (bit per
     // channel, by tool; Freeze's is the engine's).
-    uint8_t performMask[7] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    uint8_t performMask[8] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
     void applyPerformMode();
     void setPerformTool(uint8_t tool, bool on);
     char performNames[8][16];

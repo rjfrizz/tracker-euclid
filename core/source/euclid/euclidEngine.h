@@ -603,6 +603,31 @@ class Engine
     // to its steps), from its next step.
     void setPulseBoost(uint8_t n) { pulseBoost = n > kMaxSteps ? kMaxSteps : n; }
     uint8_t getPulseBoost() const { return pulseBoost; }
+    // The Pulses tool's Range: the same channels' range this many octaves
+    // wider (0-3; up to 4 octaves in all), from their next note.
+    void setRangeLift(uint8_t octaves) { rangeLift = octaves > 3 ? 3 : octaves; }
+    uint8_t getRangeLift() const { return rangeLift; }
+    // The Perform page's Heat: the channels in heatMask build, over
+    // heatBeats beats of the clock, toward hot (dir 1: louder, shorter,
+    // wider, busier) or cool (dir -1: softer, longer, narrower, sparser,
+    // fewer notes by chance). 0 is off: back as they were at once. A change
+    // of direction builds again from nothing. Their settings aren't touched.
+    void setHeat(int8_t dir)
+    {
+        dir = dir > 0 ? 1 : (dir < 0 ? -1 : 0);
+        if (dir != heatDir)
+            heatTicks = 0;
+        heatDir = dir;
+    }
+    int8_t getHeat() const { return heatDir; }
+    void setHeatMask(uint8_t mask) { heatMask = mask; }
+    void setHeatBeats(uint8_t beats) { heatBeats = beats < 1 ? 1 : (beats > 64 ? 64 : beats); }
+    uint8_t getHeatBeats() const { return heatBeats; }
+    int getHeatLevel() const; // 0..1000: how far it has built
+    // Freeze's octaves on top: while frozen, each held MIDI note also an
+    // octave (1) or two (2) up, softer (not on a note already sounding).
+    void setFreezeOctaves(uint8_t n);
+    uint8_t getFreezeOctaves() const { return freezeOctaves; }
     // Progression: plays p from its first chord (home: the master key now,
     // put back by stopProgression). Ticks on the beat while running;
     // setProgression swaps the chords in while it plays (an edit).
@@ -832,6 +857,10 @@ class Engine
         uint8_t openCount = 0; // notes sounding
         uint8_t openNotes[kMaxVoices] = {};
         uint8_t openMidiChannel = 1;
+        uint8_t openVelocity = 100; // the last notes struck's
+        uint8_t copyCount = 0;      // Freeze's octaves on top, sounding
+        uint8_t copyNotes[kMaxVoices * 2] = {};
+        uint8_t copyMidiChannel = 1;
         bool openSampler = false; // the open note is on the audio track
         uint8_t lastNotes[kMaxVoices] = {};
         uint8_t lastCount = 0;
@@ -972,6 +1001,14 @@ class Engine
     volatile uint8_t modeMask = 0xFF;
     volatile uint8_t chordMask = 0xFF;
     volatile uint8_t boostMask = 0xFF;
+    volatile uint8_t rangeLift = 0;
+    volatile int8_t heatDir = 0;
+    volatile uint8_t heatMask = 0xFF;
+    uint8_t heatBeats = 16;
+    uint32_t heatTicks = 0;
+    uint8_t rangeFor(const Channel& c) const; // the channel's range, the Perform page's lift and heat in it
+    uint8_t freezeOctaves = 0;
+    void syncOctavesLocked(); // Freeze's octave copies to what's held now
     void tickChannel(Channel& c, bool launchPoint);
     uint8_t bendRange = 2;
 };

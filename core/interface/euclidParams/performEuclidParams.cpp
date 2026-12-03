@@ -14,7 +14,11 @@
 //   Chord: every channel's single notes get the chord picked; the wheel
 //     turns it through its inversions, and Spread opens it up (or leaves
 //     each channel's own).
-//   Pulses: every channel gets that many more pulses.
+//   Pulses: every channel gets that many more pulses, and Range lifts
+//     their range up to three octaves wider.
+//   Heat: builds over a few bars: every channel louder, shorter, wider and
+//     busier; or Cool: softer, longer, narrower and sparser. Off: back as
+//     they were at once. Their settings aren't touched.
 //   Progression: the master key moves through a progression's chords, each
 //     on its beat, round and round (off: back to the key it started in).
 //     Built-in ones, key changes (played once: the last chord is the new
@@ -48,32 +52,34 @@ enum Tool : uint8_t
     toolChord,
     toolPulses,
     toolProg,
+    toolHeat,
     toolCount
 };
-const char* const kToolNames[toolCount] = { "Freeze", "Walk", "Arp", "Scale", "Chord", "Pulses", "Prog" };
+const char* const kToolNames[toolCount] = { "Freeze", "Walk", "Arp", "Scale", "Chord", "Pulses", "Prog", "Heat" };
 
 // Each tab's rows before its channel rows.
-const char* const kFreezeRows[] = { "Freeze", "Morph", "Move", "Notes ahead", "Bend range" };
+const char* const kFreezeRows[] = { "Freeze", "Morph", "Move", "Notes ahead", "Bend range", "Octaves on top" };
 const char* const kWalkRows[] = { "Walk" };
 const char* const kArpRows[] = { "Arp", "Direction" };
 const char* const kScaleRows[] = { "Scale", "Direction" };
 const char* const kChordRows[] = { "Chord", "Type", "Inversion", "Spread" };
-const char* const kPulsesRows[] = { "Pulses", "Add" };
+const char* const kPulsesRows[] = { "Pulses", "Add", "Range" };
+const char* const kHeatRows[] = { "Heat", "Way", "Builds over", "Built" };
 const char* const kProgRows[] = { "Progression", "Pick", "Chords",  "Chord",       "Root",       "Type",
                                    "Beats",       "Chords used", "Voicing", "Pitch lanes", "Held notes", "To a scene" };
 const char* const kVoicingNames[] = { "Transpose", "Smooth", "Chord tones" };
 // Notes still sounding when the key changes (euclid::HeldNotes).
 const char* const kHeldNames[] = { "Cut clashing", "Keep", "Cut all" };
 const char* const* const kRows[toolCount] = { kFreezeRows, kWalkRows, kArpRows, kScaleRows,
-                                              kChordRows,  kPulsesRows, kProgRows };
-const uint8_t kRowCounts[toolCount] = { 5, 1, 2, 2, 4, 2, 12 };
+                                              kChordRows,  kPulsesRows, kProgRows, kHeatRows };
+const uint8_t kRowCounts[toolCount] = { 6, 1, 2, 2, 4, 3, 12, 4 };
 // Every tool's tab ends with a row a channel: whether it takes that one.
 bool hasChannelRows(uint8_t tool)
 {
     return tool < toolCount && tool != toolProg; // the progression moves the master key
 }
 // The row a tab opens on: what's played live.
-const uint8_t kFirstRow[toolCount] = { 1, 0, 1, 1, 2, 1, 1 };
+const uint8_t kFirstRow[toolCount] = { 1, 0, 1, 1, 2, 1, 1, 1 };
 
 // A chord's root as a degree of the key the progression started in.
 const char* const kDegrees[12] = { "I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII" };
@@ -159,6 +165,9 @@ void cEuclidParams::applyPerformMode()
     euclidEngine.setChordOverride((performOn & (1u << toolChord)) ? static_cast<int8_t>(performChord) : -1);
     euclidEngine.setChordSpreadOverride(performSpread);
     euclidEngine.setPulseBoost((performOn & (1u << toolPulses)) ? performPulses : 0);
+    euclidEngine.setRangeLift((performOn & (1u << toolPulses)) ? performRange : 0);
+    euclidEngine.setHeatMask(performMask[toolHeat]);
+    euclidEngine.setHeat((performOn & (1u << toolHeat)) ? performHeatDir : 0);
 }
 
 void cEuclidParams::setPerformTool(uint8_t tool, bool on)
@@ -311,6 +320,8 @@ void cEuclidParams::changePerform(int16_t delta)
                     euclidEngine.setMorphReach(static_cast<uint8_t>(euclidEngine.getMorphReach() + dir));
                 else if (row == 4)
                     euclidEngine.setBendRange(static_cast<uint8_t>(clampInt(euclidEngine.getBendRange() + dir, 1, 24)));
+                else if (row == 5)
+                    euclidEngine.setFreezeOctaves(static_cast<uint8_t>(clampInt(euclidEngine.getFreezeOctaves() + dir, 0, 2)));
                 break;
             case toolArp: performArpUpDown = dir > 0; break;
             case toolScale: performScaleUpDown = dir > 0; break;
@@ -327,7 +338,25 @@ void cEuclidParams::changePerform(int16_t delta)
                     applyPerformMode();
                 }
                 break;
-            case toolPulses: performPulses = static_cast<uint8_t>(clampInt(performPulses + dir, 1, 16)); break;
+            case toolPulses:
+                if (row == 1)
+                    performPulses = static_cast<uint8_t>(clampInt(performPulses + dir, 1, 16));
+                else
+                    performRange = static_cast<uint8_t>(clampInt(performRange + dir, 0, 3));
+                applyPerformMode(); // heard straight away if it's on
+                break;
+            case toolHeat:
+                if (row == 1)
+                {
+                    // Heat or Cool: changing over builds again from nothing.
+                    performHeatDir = dir > 0 ? 1 : -1;
+                    applyPerformMode();
+                }
+                else if (row == 2)
+                    euclidEngine.setHeatBeats(static_cast<uint8_t>(clampInt(euclidEngine.getHeatBeats() + dir * 4, 4, 32)));
+                else
+                    showMessage("Heat (key 8) to build it");
+                break;
             case toolProg:
                 if (row == 1)
                 {
@@ -456,6 +485,7 @@ void cEuclidParams::refreshPerform()
     else
         snprintf(performText[0], tn, "Off  (key %d)", tab + 1);
     uint32_t dim = 0;
+    lastPerformHeat = euclidEngine.getHeatLevel() / 50; // the update loop's check, on any tab
     switch (tab)
     {
         case toolFreeze:
@@ -465,6 +495,10 @@ void cEuclidParams::refreshPerform()
             snprintf(performText[2], tn, "%s", euclidEngine.getMorphJump() ? "Jump" : "Glide");
             snprintf(performText[3], tn, "%d", euclidEngine.getMorphReach());
             snprintf(performText[4], tn, "+/-%d", euclidEngine.getBendRange());
+            {
+                const uint8_t o = euclidEngine.getFreezeOctaves();
+                snprintf(performText[5], tn, "%s", o == 0 ? "Off" : (o == 1 ? "+1 oct" : "+1 and +2 oct"));
+            }
             if (!frozen)
                 dim |= 1ul << 1;
             if (euclidEngine.getMorphJump())
@@ -487,7 +521,31 @@ void cEuclidParams::refreshPerform()
             snprintf(performText[3], tn, "%s", performSpread < 0 ? "Each channel's" : euclid::chordSpreadName(static_cast<uint8_t>(performSpread)));
             break;
         }
-        case toolPulses: snprintf(performText[1], tn, "+%d", performPulses); break;
+        case toolPulses:
+            snprintf(performText[1], tn, "+%d", performPulses);
+            if (performRange == 0)
+                snprintf(performText[2], tn, "As set");
+            else
+                snprintf(performText[2], tn, "+%d oct", performRange);
+            break;
+        case toolHeat:
+        {
+            snprintf(performText[1], tn, "%s", performHeatDir > 0 ? "Heat: louder, busier" : "Cool: softer, sparser");
+            const int beats = euclidEngine.getHeatBeats();
+            if (beats % 4 == 0)
+                snprintf(performText[2], tn, "%d bar%s", beats / 4, beats == 4 ? "" : "s");
+            else
+                snprintf(performText[2], tn, "%d beats", beats);
+            const int level = euclidEngine.getHeatLevel();
+            if (euclidEngine.getHeat() == 0)
+            {
+                snprintf(performText[3], tn, "-");
+                dim |= 1ul << 3;
+            }
+            else
+                snprintf(performText[3], tn, "%d%%", level / 10);
+            break;
+        }
         case toolProg:
         {
             const euclid::Progression& p = progAt(performProg);

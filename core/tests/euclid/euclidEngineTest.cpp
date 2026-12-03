@@ -1362,6 +1362,117 @@ static void testPulseBoost()
     CHECK(pulsesIn(20) == 8);
 }
 
+// Heat builds over its beats: louder, busier, wider; Cool softer and
+// sparser; off, back at once. The channel's own settings aren't touched.
+static void testHeat()
+{
+    Engine e = makeSeqEngine(Key{0, 2}, {60});
+    Rhythm r;
+    r.steps = 8;
+    r.pulses = 2;
+    e.setRhythm(0, r);
+    e.setVelocity(0, 64);
+    auto bar = [&](int8_t dir, uint32_t lead) {
+        e.setHeat(0);
+        e.setHeat(dir);
+        reset();
+        e.start();
+        run(e, lead);   // building
+        events.clear();
+        run(e, 48 * 8); // a cycle, measured
+        e.stop();
+        int count = 0, velocity = 0;
+        for (auto& ev : events)
+            if (ev.on)
+            {
+                count++;
+                velocity = ev.velocity;
+            }
+        return std::make_pair(count, velocity);
+    };
+    e.setHeatBeats(4);
+    CHECK(e.getHeatLevel() == 0);
+    auto plain = bar(0, 0);
+    CHECK(plain.first == 2 && plain.second == 64);
+    auto hot = bar(1, 48 * 16); // a bar: fully built
+    CHECK(e.getHeatLevel() == 1000);
+    CHECK(hot.first == 8 && hot.second == 127); // six more pulses (to the steps), loud
+    e.setHeat(0);
+    CHECK(e.getHeatLevel() == 0 && e.getExpression(0).velocity == 64);
+    auto cool = bar(-1, 48 * 16);
+    CHECK(cool.first == 2 && cool.second < 64 && cool.second > 20);
+    // Half built: in between.
+    auto warm = bar(1, 48 * 8 - 48 * 4);
+    CHECK(warm.second > 64 && warm.second < 127);
+    // Left out of the mask: as it was.
+    e.setHeatMask(0xFE);
+    auto masked = bar(1, 48 * 16);
+    CHECK(masked.first == 2 && masked.second == 64);
+    e.setHeat(0);
+    e.setHeatMask(0xFF);
+}
+
+// The Pulses tool's Range: a scale over more octaves.
+static void testRangeLift()
+{
+    Engine e = makeEngine();
+    e.setGlobalKey(Key{0, 2});
+    Rhythm r;
+    r.steps = 16;
+    r.pulses = 16;
+    r.mode = NoteMode::scaleUp;
+    e.setRhythm(0, r);
+    e.setEnabled(0, true);
+    auto highest = [&]() {
+        reset();
+        e.start();
+        run(e, 48 * 16 * 4);
+        e.stop();
+        int top = 0;
+        for (auto& ev : events)
+            if (ev.on && ev.note > top)
+                top = ev.note;
+        return top;
+    };
+    const int one = highest(); // range 1: within an octave
+    e.setRangeLift(2);
+    const int three = highest();
+    CHECK(three - one >= 24);
+    e.setOverrideMasks(0xFF, 0xFF, 0xFE); // not this channel
+    CHECK(highest() == one);
+    e.setOverrideMasks(0xFF, 0xFF, 0xFF);
+    e.setRangeLift(0);
+    CHECK(highest() == one);
+}
+
+// Freeze's octaves on top: copies of the held notes, softer, released on
+// unfreeze; none on a note already sounding.
+static void testFreezeOctaves()
+{
+    Engine g = makeSeqEngine(Key{0, 2}, {60});
+    g.setVelocity(0, 100);
+    reset();
+    g.start();
+    run(g, 10);
+    static Engine scratch;
+    g.freeze(scratch);
+    CHECK(g.isFrozen());
+    events.clear();
+    g.setFreezeOctaves(2);
+    CHECK(events.size() == 2 && events[0].on && events[0].note == 72 && events[1].note == 84);
+    CHECK(events[0].velocity == 75);
+    g.setFreezeOctaves(1);
+    CHECK(events.size() == 3 && !events[2].on && events[2].note == 84);
+    events.clear();
+    g.unfreeze();
+    bool off72 = false;
+    for (auto& ev : events)
+        off72 |= !ev.on && ev.note == 72;
+    CHECK(off72);
+    g.setFreezeOctaves(0);
+    g.stop();
+}
+
 // The tools' channel toggles: a channel left out plays on as it was.
 static void testOverrideMasks()
 {
@@ -2476,6 +2587,9 @@ int main()
     testFreezeJump();
     testChordOverride();
     testPulseBoost();
+    testHeat();
+    testRangeLift();
+    testFreezeOctaves();
     testOverrideMasks();
     testProgression();
     testKeyChange();

@@ -186,6 +186,7 @@ void cEuclidParams::update()
     if (view == View::perform &&
         (euclidEngine.isFrozen() != lastPerformFrozen || euclidEngine.getMorph() != lastPerformMorph ||
          euclidEngine.isProgressing() != lastPerformProg ||
+         (euclidEngine.getHeat() != 0 && euclidEngine.getHeatLevel() / 50 != lastPerformHeat) ||
          (euclidEngine.isProgressing() && euclidEngine.getProgressionSlot() != lastPerformProgSlot)))
     {
         refreshPerform();
