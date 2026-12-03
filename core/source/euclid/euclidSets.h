@@ -46,7 +46,9 @@
 //            (version 11)
 //   2976 the progression (version 12): what loading does with it (0 leave
 //        the one playing, 1 play this one, 2 none), voicing, pitch lanes
-//        off, 1 reserved, then its name (16 bytes), count and 16 slots of
+//        off, held notes at a key change (euclid::HeldNotes; 0 release the
+//        clashing ones, in files from before it), then its name (16
+//        bytes), count and 16 slots of
 //        root, scale and beats; 0s to 72 bytes
 //   3048 CRC-32 (little-endian) of bytes 0-3047
 //

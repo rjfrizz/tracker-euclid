@@ -163,6 +163,7 @@ size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t buf
         q[0] = playing ? 1 : 2;
         q[1] = static_cast<uint8_t>(engine.getProgressionVoicing());
         q[2] = engine.getProgressionMutesLanes() ? 1 : 0;
+        q[3] = static_cast<uint8_t>(engine.getHeldNotes()); // 0 (release clashing) in files from before it
         if (playing)
         {
             const Progression& p = engine.getProgression();
@@ -444,6 +445,7 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
         {
             engine.setProgressionVoicing(enumOr(q[1], ProgVoicing::count, ProgVoicing::smooth));
             engine.setProgressionMutesLanes(q[2] != 0);
+            engine.setHeldNotes(enumOr(q[3], HeldNotes::count, HeldNotes::releaseClashing));
         }
         if (q[0] == 1)
         {

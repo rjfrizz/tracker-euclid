@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -2213,9 +2214,77 @@ static void testVoiceLeadOnAChannel()
     CHECK(block[0] == led[0]);
 }
 
+// Held notes at a key change: a C major chord (C E G), held legato, when a
+// progression moves to Ab major (Ab Bb C Db Eb F G): release clashing lets
+// E go at the change and keeps C and G; keep holds all three; release all
+// lets all go; Freeze holds them whatever.
+static void testHeldNotesAtAKeyChange()
+{
+    auto run = [](HeldNotes held, bool freeze) {
+        Engine e = makeSeqEngine(Key{0, 2}, {60, 64, 67});
+        Rhythm r = e.getRhythm(0);
+        r.steps = 32; // one pulse, then 31 rests: held to the next (legato)
+        r.pulses = 1;
+        e.setRhythm(0, r);
+        const uint16_t chord = (1u << 1) | (1u << 2); // the three as one entry
+        const uint8_t notes[3] = {60, 64, 67};
+        e.setNotes(0, notes, 3, chord);
+        e.setGate(0, kGateLegato);
+        e.setHeldNotes(held);
+        Progression p;
+        p.count = 2;
+        p.slot[0] = {0, 2, 4}; // C major, a bar
+        p.slot[1] = {8, 2, 4}; // Ab major
+        e.startProgression(p);
+        reset();
+        e.start();
+        uint32_t change = 0;
+        Engine scratch;
+        for (uint32_t t = 0; t < 48 * 30; t++)
+        {
+            const Key before = e.getActiveGlobalKey();
+            e.onMicroStep();
+            now++;
+            if (!change && e.getActiveGlobalKey().root != before.root)
+                change = now - 1;
+            if (freeze && t == 48 * 2)
+                e.freeze(scratch);
+        }
+        std::map<uint8_t, uint32_t> offAt;
+        for (auto& ev : events)
+            if (!ev.on && ev.channel == 1 && !offAt.count(ev.note))
+                offAt[ev.note] = ev.tick;
+        e.stop();
+        return std::make_pair(change, offAt);
+    };
+    {
+        auto [change, off] = run(HeldNotes::releaseClashing, false);
+        CHECK(change > 0);
+        CHECK(off.count(64) && off[64] == change);           // E clashes: off at the change
+        CHECK(!off.count(60) || off[60] > change);           // C fits: rings on
+        CHECK(!off.count(67) || off[67] > change);           // G fits
+    }
+    {
+        auto [change, off] = run(HeldNotes::keep, false);
+        CHECK(!off.count(64) || off[64] > change);
+    }
+    {
+        auto [change, off] = run(HeldNotes::releaseAll, false);
+        CHECK(off.count(60) && off[60] == change && off.count(64) && off[64] == change && off.count(67) &&
+              off[67] == change);
+    }
+    {
+        // Frozen before the change: the clock holds, nothing's let go.
+        auto [change, off] = run(HeldNotes::releaseClashing, true);
+        CHECK(!off.count(64));
+    }
+    CHECK(Engine().getHeldNotes() == HeldNotes::releaseClashing);
+}
+
 int main()
 {
     testChordSpread();
+    testHeldNotesAtAKeyChange();
     testVoiceLeadChord();
     testVoiceLeadOnAChannel();
     testShiftPerStepDriftsAgainstTheRhythm();

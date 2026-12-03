@@ -484,6 +484,16 @@ struct Output
     void (*unlock)() = nullptr;
 };
 
+// What happens to notes still sounding when the key changes (Engine::
+// setHeldNotes). Stored in set files (0 the default), so only add at the end.
+enum class HeldNotes : uint8_t
+{
+    releaseClashing = 0,
+    keep,
+    releaseAll,
+    count
+};
+
 // Progressions (the Perform page's Progression): a list of chords, each a
 // root (semitones above the master key's root when the progression starts),
 // a scale (scales.h) and a length in beats. Playing one sets the master key
@@ -589,6 +599,12 @@ class Engine
     // Pitch lanes off while a progression plays (it does the harmony).
     void setProgressionMutesLanes(bool mute) { progMutesLanes = mute; }
     bool getProgressionMutesLanes() const { return progMutesLanes; }
+    // Notes still sounding when the key changes (a progression's next
+    // chord, a key edit landing): released if they're out of the new key
+    // (the default; common tones and pedals ring on), all released, or kept
+    // to their gate. Not while Freeze holds them. Saved with a progression.
+    void setHeldNotes(HeldNotes h) { heldNotes = h < HeldNotes::count ? h : HeldNotes::releaseClashing; }
+    HeldNotes getHeldNotes() const { return heldNotes; }
     // From a set or scene: starts p (or stops the one playing, for none) at
     // the launch point, with the set's own changes (now, if stopped).
     void queueProgression(const Progression* p);
@@ -909,6 +925,9 @@ class Engine
     bool progSkipBeat = false; // started between beats: the next one doesn't count
     ProgVoicing progVoicing = ProgVoicing::smooth;
     bool progMutesLanes = false;
+    HeldNotes heldNotes = HeldNotes::releaseClashing;
+    Key heardKey;          // the key the held notes were played in
+    void releaseHeld();    // the key changed: per heldNotes
     uint8_t progQueued = 0; // 1: start progQueue at the launch point, 2: stop
     Progression progQueue;
     bool voicedFor(const Channel& c) const;

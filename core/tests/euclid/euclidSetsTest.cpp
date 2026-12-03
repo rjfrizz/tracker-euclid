@@ -596,8 +596,29 @@ static void testVoiceLeadSaves()
     CHECK(deserializeSet(b, buf, sizeof(buf)) && !b.getExpression(3).voiceLead);
 }
 
+// The held-notes setting saves with a progression; files from before it
+// (a 0 there) load as release clashing.
+static void testHeldNotesSaves()
+{
+    Engine a = makeEngine();
+    fill(a);
+    a.setHeldNotes(HeldNotes::releaseAll);
+    a.startProgression(progressionPreset(1));
+    uint8_t buf[kSetFileSize];
+    CHECK(serializeSet(a, 0, buf, sizeof(buf), true) == kSetFileSize);
+    Engine b = makeEngine();
+    b.setHeldNotes(HeldNotes::keep);
+    CHECK(deserializeSet(b, buf, sizeof(buf)) && b.getHeldNotes() == HeldNotes::releaseAll);
+    buf[kSetProgOffset + 3] = 0;
+    const uint32_t crc = crc32(buf, kSetFileSize - 4);
+    for (int i = 0; i < 4; i++)
+        buf[kSetFileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+    CHECK(deserializeSet(b, buf, sizeof(buf)) && b.getHeldNotes() == HeldNotes::releaseClashing);
+}
+
 int main()
 {
+    testHeldNotesSaves();
     testVoiceLeadSaves();
     testCrcKnownValue();
     testRoundTrip();

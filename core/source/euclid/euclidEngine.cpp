@@ -912,6 +912,7 @@ void Engine::start()
         globalActive = globalPending;
         globalDirty = false;
     }
+    heardKey = globalActive;
     for (Channel& c : channels)
     {
         closeNote(c);
@@ -1491,6 +1492,41 @@ int snapToKey(int note, const Key& k)
     return note;
 }
 } // namespace
+
+void Engine::releaseHeld()
+{
+    for (Channel& c : channels)
+    {
+        if (c.openCount == 0)
+            continue;
+        // In the key this channel plays in now (its own key, or the SEQ
+        // list's), its transpose taken off.
+        const Key k = c.active.mode == NoteMode::seq ? seqKeyFor(c.expr, c.active, globalActive)
+                                                     : keyFor(c.expr, globalActive);
+        auto clashes = [&](int note) { return !noteInScale(note - c.expr.transpose, k); };
+        if (c.openSampler)
+        {
+            if (heldNotes == HeldNotes::releaseAll || clashes(c.openNotes[0]))
+                closeNote(c);
+            continue;
+        }
+        uint8_t kept = 0;
+        for (uint8_t i = 0; i < c.openCount; i++)
+        {
+            const uint8_t n = c.openNotes[i];
+            if (heldNotes == HeldNotes::releaseAll || clashes(n))
+            {
+                if (out.noteOff)
+                    out.noteOff(n, c.openMidiChannel);
+            }
+            else
+                c.openNotes[kept++] = n;
+        }
+        c.openCount = kept;
+        if (kept == 0)
+            c.gateRemaining = 0;
+    }
+}
 
 // A SEQ list note as played: moved from the list's home key to the key the
 // channel follows (the shorter way round, so a melody moves at most a
@@ -2749,6 +2785,15 @@ void Engine::onMicroStep()
     }
     if (launchPoint && progQueued != 0)
         startQueuedProgression();
+
+    // The key changed (a chord, a key edit landing, a progression ending):
+    // the notes still sounding that no longer fit, before anything plays.
+    if (!sameKey(globalActive, heardKey))
+    {
+        if (heldNotes != HeldNotes::keep && !frozen)
+            releaseHeld();
+        heardKey = globalActive;
+    }
 
     for (Channel& c : channels)
     {
