@@ -16,6 +16,8 @@
 //     each channel's own).
 //   Pulses: every channel gets that many more pulses, and Range lifts
 //     their range up to three octaves wider.
+//   On a tool's channel rows, Shift + the wheel sets every channel with
+//     that channel's role.
 //   Heat: builds over a few bars: every channel louder, shorter, wider and
 //     busier; or Cool: softer, longer, narrower and sparser. Off: back as
 //     they were at once. Their settings aren't touched.
@@ -292,8 +294,15 @@ void cEuclidParams::changePerform(int16_t delta)
         setPerformTool(performTab, dir > 0);
     else if (hasChannelRows(performTab) && row >= kRowCounts[performTab])
     {
-        // A channel row: whether the tool takes it.
-        const uint8_t bit = static_cast<uint8_t>(1u << (row - kRowCounts[performTab]));
+        // A channel row: whether the tool takes it. With Shift, every
+        // channel with its role (all the melody channels, say).
+        const uint8_t ch = static_cast<uint8_t>(row - kRowCounts[performTab]);
+        uint8_t bit = static_cast<uint8_t>(1u << ch);
+        const euclid::ChannelRole role = euclidEngine.getRole(ch);
+        if (shift && role != euclid::ChannelRole::none)
+            for (uint8_t other = 0; other < euclid::kChannels; other++)
+                if (euclidEngine.getRole(other) == role)
+                    bit = static_cast<uint8_t>(bit | (1u << other));
         if (performTab == toolFreeze)
         {
             const uint8_t m = euclidEngine.getFreezeMask();
