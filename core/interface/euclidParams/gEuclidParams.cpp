@@ -734,7 +734,10 @@ uint32_t cEuclidParams::paramDimMask() const
     }
     else
     {
-        dim |= 1ul << paramNoteOrder;
+        // Note order turns SEQ lists, scales and arps; Walk and Random
+        // already go their own way.
+        if (r.mode == euclid::NoteMode::walk || r.mode == euclid::NoteMode::random)
+            dim |= 1ul << paramNoteOrder;
         if (x.keyMode != euclid::KeyMode::own)
             dim |= (1ul << paramOwnRoot) | (1ul << paramOwnScale);
     }
