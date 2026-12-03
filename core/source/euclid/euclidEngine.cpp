@@ -743,6 +743,12 @@ Expression Engine::clampExpression(const Expression& e) const
         m.length = clampValue<uint8_t>(m.length, 1, kMaxSteps);
         m.cc = clampValue<uint8_t>(m.cc, 0, 127);
     }
+    {
+        x.avoid = x.avoid <= kChannels ? x.avoid : 0;
+        x.swing = x.swing <= 7 ? x.swing : 7;
+        x.layBack = x.layBack <= 7 ? x.layBack : 7;
+        x.ghostPulses = x.ghostPulses <= 31 ? x.ghostPulses : 31;
+    }
     return x;
 }
 
@@ -1505,6 +1511,48 @@ int snapToKey(int note, const Key& k)
 }
 } // namespace
 
+bool Engine::pulseStartsNow(const Channel& c) const
+{
+    if (c.microStepInStep != 0 || !c.expr.enabled || c.expr.muted)
+        return false;
+    Rhythm cycle = c.active;
+    if (c.cyclePulses >= 0)
+        cycle.pulses = c.cyclePulses < cycle.steps ? static_cast<uint8_t>(c.cyclePulses) : cycle.steps;
+    const uint8_t self = static_cast<uint8_t>(1u << (&c - channels));
+    if (pulseBoost > 0 && (boostMask & self))
+    {
+        const int more = cycle.pulses + pulseBoost;
+        cycle.pulses = more > cycle.steps ? cycle.steps : static_cast<uint8_t>(more);
+    }
+    return stepIsPulse(cycle, c.step);
+}
+
+// A ghost note: the last notes again, soft and short, on a rest (only if
+// nothing's still sounding, so a held note isn't cut).
+void Engine::playGhost(Channel& c)
+{
+    if (!c.expr.enabled || c.expr.muted || !outputEnabled || c.lastCount == 0 || c.openCount > 0)
+        return;
+    const uint8_t velocity = static_cast<uint8_t>(c.expr.velocity * 22 / 100 > 0 ? c.expr.velocity * 22 / 100 : 1);
+    const uint16_t length = divisionToMicroSteps(c.stepDivision) / 4;
+    c.openMidiChannel = c.expr.midiChannel;
+    c.openSampler = c.expr.output == ChannelOutput::sampler;
+    if (c.openSampler)
+    {
+        if (out.sampleOn)
+            out.sampleOn(static_cast<uint8_t>(&c - channels), c.expr.instrument, c.lastNotes[0], velocity);
+        c.openNotes[c.openCount++] = c.lastNotes[0];
+    }
+    else
+        for (uint8_t i = 0; i < c.lastCount && c.openCount < kMaxVoices; i++)
+        {
+            if (out.noteOn)
+                out.noteOn(c.lastNotes[i], velocity, c.openMidiChannel);
+            c.openNotes[c.openCount++] = c.lastNotes[i];
+        }
+    c.gateRemaining = length > 0 ? length : 1;
+}
+
 void Engine::releaseHeld()
 {
     for (Channel& c : channels)
@@ -1801,7 +1849,11 @@ void Engine::triggerStep(Channel& c)
         const int more = cycle.pulses + pulseBoost;
         cycle.pulses = more > r.steps ? r.steps : static_cast<uint8_t>(more);
     }
-    const bool pulse = stepIsPulse(cycle, c.step);
+    // A pulse the avoided channel also starts is a rest here.
+    const bool pulse = stepIsPulse(cycle, c.step) && !c.avoidHit;
+    const uint8_t ghosts = c.expr.ghostPulses < cycle.steps ? c.expr.ghostPulses : cycle.steps;
+    const bool ghost = !pulse && ghosts > 0 && !c.avoidHit &&
+                       isPulse(cycle.steps, ghosts, static_cast<uint8_t>((cycle.rotation + 1) % cycle.steps), c.step);
 
     // Which Shift step applies: per step it moves on every step, played or
     // not; per pulse only on pulses (muted or skipped ones too, like notes);
@@ -1870,7 +1922,11 @@ void Engine::triggerStep(Channel& c)
         }
     }
     if (!pulse)
+    {
+        if (ghost)
+            playGhost(c);
         return;
+    }
 
     // This step's mode, order and chord from the lanes, for this note only:
     // the channel's own settings come back when the step is done.
@@ -2518,8 +2574,23 @@ void Engine::tickChannel(Channel& c, bool launchPoint)
 
     updateMods(c);
 
-    if (c.microStepInStep == 0)
-        triggerStep(c);
+    // The step plays on its first micro-step, or later: swing (every second
+    // step, up to half a step) and lay back.
+    {
+        const uint16_t len = divisionToMicroSteps(c.stepDivision);
+        uint16_t at = static_cast<uint16_t>(c.expr.layBack);
+        if (c.expr.swing && (c.step & 1))
+            at = static_cast<uint16_t>(at + len * c.expr.swing / 14);
+        if (at >= len)
+            at = static_cast<uint16_t>(len - 1);
+        if (c.microStepInStep == 0)
+        {
+            const int a = c.expr.avoid;
+            c.avoidHit = a >= 1 && a <= kChannels && &channels[a - 1] != &c && ((pulsesStarting >> (a - 1)) & 1u);
+        }
+        if (c.microStepInStep == at)
+            triggerStep(c);
+    }
 
     c.microStepInStep++;
     if (c.microStepInStep >= divisionToMicroSteps(c.stepDivision))
@@ -2797,6 +2868,12 @@ void Engine::onMicroStep()
     }
     if (launchPoint && progQueued != 0)
         startQueuedProgression();
+
+    // Which channels start a pulse now (for the ones avoiding them).
+    pulsesStarting = 0;
+    for (int i = 0; i < kChannels; i++)
+        if (pulseStartsNow(channels[i]))
+            pulsesStarting = static_cast<uint8_t>(pulsesStarting | (1u << i));
 
     // The key changed (a chord, a key edit landing, a progression ending):
     // the notes still sounding that no longer fit, before anything plays.

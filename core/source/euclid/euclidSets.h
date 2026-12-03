@@ -29,7 +29,8 @@
 //        39 name (euclid::channelName index; 0 = none)
 //        40 tieMask (2 bytes, little-endian), chord, chordChance
 //        44 output (euclid::ChannelOutput; 0 = MIDI), sample instrument, chord
-//           spread, voice leading (bit 0) (0s in files from before them)
+//           spread, then voice leading (bit 0), avoid (bits 1-4) and swing
+//           (bits 5-7) (0s in files from before them)
 //        48 4 modulators of 14 bytes: dest, shape, amount + 128, rate,
 //           phase, target, steps, pulses, rotation, division, autoRotate,
 //           length, cc, then delay (bits 0-3) and fade (bits 4-7), 0 in
@@ -37,7 +38,7 @@
 //        104 Shift: on, length, advance, units, then 32 steps (value + 64)
 //        140 text name (10 characters, 0-padded, then a 0; shown instead of
 //            the list name when it isn't empty)
-//        151 reserved
+//        151 lay back (bits 0-2) and ghost pulses (bits 3-7) (0 before them)
 //        152 4 more Shift lanes (mode, division, order, chord) of 35 bytes:
 //            on, length, advance, then 32 steps (value + 1; 0 = none)
 //        292 steps changed by hand: added, then muted (bit per step, 4

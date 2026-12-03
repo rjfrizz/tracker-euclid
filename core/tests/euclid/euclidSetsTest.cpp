@@ -616,8 +616,40 @@ static void testHeldNotesSaves()
     CHECK(deserializeSet(b, buf, sizeof(buf)) && b.getHeldNotes() == HeldNotes::releaseClashing);
 }
 
+// Avoid, swing, lay back and ghost pulses save with the set; older files
+// (0s there) load with them off.
+static void testGrooveSaves()
+{
+    Engine a = makeEngine();
+    fill(a);
+    Expression x = a.getExpression(2);
+    x.voiceLead = true;
+    x.avoid = 5;
+    x.swing = 6;
+    x.layBack = 3;
+    x.ghostPulses = 21;
+    a.setExpression(2, x);
+    uint8_t buf[kSetFileSize];
+    CHECK(serializeSet(a, 0, buf, sizeof(buf)) == kSetFileSize);
+    Engine b = makeEngine();
+    CHECK(deserializeSet(b, buf, sizeof(buf)));
+    const Expression y = b.getExpression(2);
+    CHECK(y.voiceLead && y.avoid == 5 && y.swing == 6 && y.layBack == 3 && y.ghostPulses == 21);
+    CHECK(b.getExpression(1).avoid == 0 && b.getExpression(1).ghostPulses == 0);
+    uint8_t* rec = buf + kSetHeaderSize + 2 * kSetChannelSize;
+    rec[47] = 0;
+    rec[kSetTextNameOffset + 11] = 0;
+    const uint32_t crc = crc32(buf, kSetFileSize - 4);
+    for (int i = 0; i < 4; i++)
+        buf[kSetFileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+    CHECK(deserializeSet(b, buf, sizeof(buf)));
+    const Expression z = b.getExpression(2);
+    CHECK(!z.voiceLead && z.avoid == 0 && z.swing == 0 && z.layBack == 0 && z.ghostPulses == 0);
+}
+
 int main()
 {
+    testGrooveSaves();
     testHeldNotesSaves();
     testVoiceLeadSaves();
     testCrcKnownValue();

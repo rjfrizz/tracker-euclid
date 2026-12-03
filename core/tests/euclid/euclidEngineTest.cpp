@@ -20,13 +20,14 @@ struct Event
     bool on;
     uint32_t tick;
     uint8_t note, channel;
+    uint8_t velocity = 0;
 };
 
 static std::vector<Event> events;
 static uint32_t now = 0;
 static int failures = 0;
 
-static void onNote(uint8_t n, uint8_t, uint8_t ch) { events.push_back({true, now, n, ch}); }
+static void onNote(uint8_t n, uint8_t v, uint8_t ch) { events.push_back({true, now, n, ch, v}); }
 static void offNote(uint8_t n, uint8_t ch) { events.push_back({false, now, n, ch}); }
 static uint8_t zeroPercent() { return 0; }
 static uint8_t ninetyNine() { return 99; }
@@ -2320,9 +2321,111 @@ static void testOrderOnScalesAndArps()
     CHECK(arpFwd.size() == 4 && arpFwd[0] < arpFwd[1] && arpFwd[1] < arpFwd[2]);
 }
 
+// Groove: Avoid makes a bass rest under the kick; Swing puts every second
+// step late; Lay back every step; ghost pulses play softly on rests.
+static void testGroove()
+{
+    auto ons = [](uint8_t channel) {
+        std::vector<Event> out;
+        for (auto& ev : events)
+            if (ev.on && ev.channel == channel)
+                out.push_back(ev);
+        return out;
+    };
+    // Kick: four on the floor (channel 1, MIDI 1); bass: every 16th
+    // (channel 2, MIDI 2), avoiding channel 1.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {36});
+        Rhythm kick = e.getRhythm(0);
+        kick.steps = 16;
+        kick.pulses = 4;
+        e.setRhythm(0, kick);
+        Rhythm bass = kick;
+        bass.pulses = 16;
+        e.setRhythm(1, bass);
+        const uint8_t n[1] = {48};
+        e.setNotes(1, n, 1);
+        e.setEnabled(1, true);
+        e.setMidiChannel(1, 2);
+        Expression x = e.getExpression(1);
+        x.avoid = 1;
+        e.setExpression(1, x);
+        reset();
+        e.start();
+        run(e, 48 * 16);
+        e.stop();
+        const auto k = ons(1), b = ons(2);
+        CHECK(k.size() == 4 && b.size() == 12);
+        for (auto& kb : k)
+            for (auto& bb : b)
+                CHECK(kb.tick != bb.tick);
+    }
+    // Swing 7: every second 16th half a step (24 micro-steps) late.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        Expression x = e.getExpression(0);
+        x.swing = 7;
+        e.setExpression(0, x);
+        reset();
+        e.start();
+        run(e, 48 * 4);
+        e.stop();
+        const auto on = ons(1);
+        CHECK(on.size() == 4 && on[0].tick == 0 && on[1].tick == 48 + 24 && on[2].tick == 96 && on[3].tick == 144 + 24);
+    }
+    // Lay back 3: every step 3 micro-steps late.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        Expression x = e.getExpression(0);
+        x.layBack = 3;
+        e.setExpression(0, x);
+        reset();
+        e.start();
+        run(e, 48 * 4);
+        e.stop();
+        const auto on = ons(1);
+        CHECK(on.size() == 4 && on[0].tick == 3 && on[1].tick == 51 && on[3].tick == 147);
+    }
+    // Ghosts: 4 pulses and 4 ghost pulses in 16: the main notes as before,
+    // ghost notes only on rests, much softer.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {38});
+        Rhythm r = e.getRhythm(0);
+        r.steps = 16;
+        r.pulses = 4;
+        e.setRhythm(0, r);
+        e.setGate(0, 20);
+        Expression x = e.getExpression(0);
+        x.ghostPulses = 4;
+        e.setExpression(0, x);
+        reset();
+        e.start();
+        run(e, 48 * 16);
+        e.stop();
+        const auto on = ons(1);
+        int loud = 0, soft = 0;
+        for (auto& ev : on)
+        {
+            const uint32_t step = ev.tick / 48;
+            if (ev.velocity >= 90)
+            {
+                loud++;
+                CHECK(isPulse(16, 4, 0, static_cast<uint8_t>(step)));
+            }
+            else
+            {
+                soft++;
+                CHECK(ev.velocity <= 30 && !isPulse(16, 4, 0, static_cast<uint8_t>(step)));
+            }
+        }
+        CHECK(loud == 4 && soft == 4);
+    }
+}
+
 int main()
 {
     testChordSpread();
+    testGroove();
     testOrderOnScalesAndArps();
     testHeldNotesAtAKeyChange();
     testVoiceLeadChord();

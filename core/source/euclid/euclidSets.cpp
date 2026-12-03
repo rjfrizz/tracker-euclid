@@ -112,7 +112,9 @@ size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t buf
         p[44] = static_cast<uint8_t>(x.output);
         p[45] = x.instrument;
         p[46] = x.chordSpread; // 0 (close) in files from before it
-        p[47] = x.voiceLead ? 1 : 0; // 0 (off) in files from before it
+        // Voice leading (bit 0), Avoid (bits 1-4) and Swing (bits 5-7); 0 in
+        // files from before them.
+        p[47] = static_cast<uint8_t>((x.voiceLead ? 1 : 0) | ((x.avoid & 15) << 1) | ((x.swing & 7) << 5));
         for (int k = 0; k < kModsPerChannel; k++)
         {
             const Mod& m = x.mod[k];
@@ -142,6 +144,9 @@ size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t buf
         const char* text = engine.getTextName(ch);
         for (int i = 0; i < Engine::kTextNameLength && text[i] != 0; i++)
             p[kSetTextNameOffset + i] = static_cast<uint8_t>(text[i]);
+        // Lay back (bits 0-2) and ghost pulses (bits 3-7); 0 in files from
+        // before them.
+        p[kSetTextNameOffset + 11] = static_cast<uint8_t>((x.layBack & 7) | ((x.ghostPulses & 31) << 3));
         for (int k = 0; k < kLaneKinds; k++)
         {
             const Lane& l = x.lanes[k];
@@ -342,6 +347,8 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
             x.instrument = p[45] < kSampleInstruments ? p[45] : 0;
             x.chordSpread = p[46] <= kMaxSpread ? p[46] : 0;
             x.voiceLead = (p[47] & 1) != 0;
+            x.avoid = static_cast<uint8_t>((p[47] >> 1) & 15);
+            x.swing = static_cast<uint8_t>((p[47] >> 5) & 7);
         }
         if (version >= 6)
         {
@@ -421,6 +428,12 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
 
         // The engine clamps every field, so a hand-edited file can't put it
         // in a bad state.
+        if (version >= 8)
+        {
+            const uint8_t g = p[kSetTextNameOffset + 11];
+            x.layBack = static_cast<uint8_t>(g & 7);
+            x.ghostPulses = static_cast<uint8_t>(g >> 3);
+        }
         engine.setRhythm(ch, r);
         engine.setExpression(ch, x);
 

@@ -396,6 +396,16 @@ struct Expression
     uint8_t chordSpread = 0;   // 0 close .. kMaxSpread: its notes apart by octaves
     bool voiceLead = false;    // each chord voiced nearest the last (voiceLeadChord)
 
+    // Groove. Avoid: a channel (1-8, 0 none) whose pulses this one rests on,
+    // so a bass and a kick make one line. Swing (0-7): every second step
+    // later, up to half a step. Lay back (0-7): every step that many
+    // micro-steps late. Ghost pulses (0-31): a second, quiet Euclidean
+    // pattern on the rests, replaying the last notes softly.
+    uint8_t avoid = 0;
+    uint8_t swing = 0;
+    uint8_t layBack = 0;
+    uint8_t ghostPulses = 0;
+
     // Where the notes go: MIDI (the channel's MIDI channel), or the
     // project's sample instrument on the audio track of the same number. A
     // track plays one note at a time, so a chord plays its first note.
@@ -816,6 +826,7 @@ class Engine
         uint8_t lastCount = 0;
         uint8_t leadNotes[kMaxVoices] = {}; // the last chord, as voiced (voice leading's from)
         uint8_t leadCount = 0;
+        bool avoidHit = false; // the avoided channel starts a pulse with this step
         uint32_t notesPlayed = 0;
         uint16_t gateRemaining = 0;
 
@@ -928,6 +939,9 @@ class Engine
     HeldNotes heldNotes = HeldNotes::releaseClashing;
     Key heardKey;          // the key the held notes were played in
     void releaseHeld();    // the key changed: per heldNotes
+    uint8_t pulsesStarting = 0; // channels whose step starting now is a pulse (Avoid)
+    bool pulseStartsNow(const Channel& c) const;
+    void playGhost(Channel& c);
     // A scale or arp run's next place (0..n-1) from i: up, or up and down,
     // turned round by the channel's note order (Back), bouncing (Pong) or
     // anywhere (Rand).
