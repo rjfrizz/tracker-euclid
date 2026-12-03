@@ -20,7 +20,8 @@ EUCLID is a Euclidean sequencer: eight channels of Euclidean rhythms that choose
 - **Euclidean rhythms**: steps (up to 32), pulses, rotation and step length (1/32 to 1/4, with triplets), with any step added or muted by hand on the pads.
 - **Notes**: play a list you enter (SEQ), or let the channel generate them: random, walk, scale up or up-and-down, and arpeggios.
 - **Key**: every channel follows the master key (new sequences do by default), sits a fixed interval from it, or keeps its own key.
-- **Chords** stacked on each note (triads, 7ths, 9ths, sus, power, 4ths), with a chance of playing them, and a **spread** that opens them up by octaves.
+- **Chords** stacked on each note (triads, 7ths, 9ths, sus, power, 4ths), with a chance of playing them, a **spread** that opens them up by octaves, and **voice leading**: each chord voiced nearest the last, the bass kept where it is.
+- **Roles**: mark a channel as Bed, Bass, Melody or Drums. Insert on its Role row sets it up for that role. Hold a channel key and press Shift to take every channel with its role out (or back) at the launch point; hold a bed's key and a melody's key together to drop to the groove alone.
 - **Feel**: velocity, gate (up to 800%, or legato) and probability.
 - **Output**: MIDI to a channel, or the Tracker's own sampler (a project instrument on that channel's track).
 
@@ -42,12 +43,14 @@ Roland **JV-1080** (Patch and Performance modes) · Roland **D-110** · Roland *
 New synths need no firmware change: see [`euclid-synths/`](euclid-synths/README.md) for the file format and where each definition came from.
 
 ### The Perform page: playing it live
-Seven tools on the keys under the screen. One press turns a tool on, the next turns it off, and each has its own tab of settings, including which channels it reaches.
-- **Freeze**: holds the notes. The wheel then glides (or jumps) on through each channel's next few notes, and letting go carries on from there.
+Eight tools on the keys under the screen. One press turns a tool on, the next turns it off, and each has its own tab of settings, including which channels it reaches (Shift + the wheel on a channel picks every channel with its role).
+- **Freeze**: holds the notes. The wheel then glides (or jumps) on through each channel's next few notes, and letting go carries on from there. **Octaves on top** adds each held note an octave or two up, softer.
 - **Walk**, **Arp** and **Scale**: every channel plays in that mode for as long as the tool is on.
 - **Chord**: a chord on every note, with the wheel turning it through its inversions and a spread to open it up.
-- **Pulses**: more pulses on every channel.
-- **Progression**: the master key moves through a progression's chords, each on its own beat (so changes can come every half bar), round and round. There are twelve built in, such as vamps, gospel I–IV, Andalusian, line cliché, ii–V–I, falling sequences, and lifts up a step or a minor third. There are also four of your own to edit, and the pads jump straight to a chord.
+- **Pulses**: more pulses on every channel, and a **Range** up to three octaves wider.
+- **Progression**: the master key moves through a progression's chords, each on its own beat (so changes can come every half bar), round and round. There are twelve built in, such as vamps, gospel I–IV, Andalusian, line cliché, ii–V–I, falling sequences, and lifts up a step or a minor third. There are also four of your own to edit, and the pads jump straight to a chord. **Held notes** sets what happens to notes still sounding when the chord changes: the ones outside the new key are cut (the default), all are kept, or all are cut.
+- **Key changes**, on the Progression tab after the built-in ones, are in the manner of Keith Jarrett's solo concerts: Köln to bVII, gospel to IV, bVII home, Lydian to V, drift to vi, minor to III, half-step slip, darken, up a step (sus) and up a 3rd. Each plays once, and when its last chord comes the key stays there.
+- **Heat**: over a few bars every channel gets louder, shorter, wider and busier. Set to **Cool**, they get softer, longer, narrower and sparser. Turn it off and they're back as they were.
 
 ---
 
