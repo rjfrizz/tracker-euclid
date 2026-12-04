@@ -2566,9 +2566,43 @@ static void testGroove()
     }
 }
 
+// A progression queued while playing starts at the launch point (a bar
+// line) and changes chord on beat 1 of the bars after, not beat 2.
+static void testQueuedProgressionChangesOnTheBar()
+{
+    Engine e = makeSeqEngine(Key{0, 2}, {60});
+    e.setLaunch(Launch::bar);
+    Progression p;
+    p.count = 2;
+    p.slot[0] = {0, 2, 4}; // I, a bar
+    p.slot[1] = {5, 2, 4}; // IV, a bar
+    reset();
+    e.start();
+    run(e, 100); // part way into the first bar
+    e.queueProgression(&p);
+    std::vector<uint32_t> changes;
+    Key last = e.getActiveGlobalKey();
+    for (uint32_t t = 0; t < 768 * 4; t++)
+    {
+        e.onMicroStep();
+        now++;
+        const Key k = e.getActiveGlobalKey();
+        if (k.root != last.root || k.scale != last.scale)
+            changes.push_back(now - 1);
+        last = k;
+    }
+    e.stop();
+    // C major is already the key, so the first change is to IV at bar 3's
+    // beat 1 (tick 1536), then back to I at bar 4's (2304), and so on.
+    CHECK(changes.size() >= 2);
+    for (uint32_t t : changes)
+        CHECK(t % 768 == 0);
+}
+
 int main()
 {
     testChordSpread();
+    testQueuedProgressionChangesOnTheBar();
     testGroove();
     testOrderOnScalesAndArps();
     testHeldNotesAtAKeyChange();

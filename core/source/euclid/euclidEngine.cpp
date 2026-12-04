@@ -2977,7 +2977,10 @@ void Engine::startQueuedProgression()
         progressing = true;
         progSlot = 0;
         applyProgSlotLocked();
-        progSkipBeat = running;
+        // Started at the launch point: on a beat whose tick has gone by
+        // (progressionTick runs first), so the next beat counts. Skipping it,
+        // as a start between beats does, put every change a beat late.
+        progSkipBeat = false;
     }
     else if (q == 2 && progressing)
     {
