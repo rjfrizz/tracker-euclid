@@ -19,7 +19,9 @@
 //      with the default)
 //   10 freeze length (euclid::FreezeLength; 0 = 4 bars, the default)
 //   11 layer (1 = the live engine also plays over Pattern and Song; 0 = off)
-//   12 reserved (4 bytes of 0)
+//   12 each channel's role (euclid::ChannelRole), a nibble each: channel 1
+//      in byte 12's low bits, 2 in its high bits, and so on (0s in files
+//      from before them)
 //   16 8 channel records of 140 bytes:
 //        0 steps, pulses, rotation, division, direction, noteCount
 //        6 notes[16]

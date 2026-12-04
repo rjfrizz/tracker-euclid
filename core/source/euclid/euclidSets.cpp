@@ -78,6 +78,9 @@ size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t buf
         Rhythm r = engine.getRhythm(ch);
         Expression x = engine.getExpression(ch);
         uint8_t* p = buf + kSetHeaderSize + ch * kSetChannelSize;
+        // The role: a nibble per channel in header bytes 12-15 (0 in files
+        // from before it).
+        buf[12 + ch / 2] = static_cast<uint8_t>(buf[12 + ch / 2] | ((x.role & 15) << ((ch & 1) * 4)));
 
         p[0] = r.steps;
         p[1] = r.pulses;
@@ -436,6 +439,12 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
             x.ghostPulses = static_cast<uint8_t>(g >> 3);
         }
         engine.setRhythm(ch, r);
+        if (headerSize == kSetHeaderSize)
+        {
+            x.role = static_cast<uint8_t>((buf[12 + ch / 2] >> ((ch & 1) * 4)) & 15);
+            if (x.role >= static_cast<uint8_t>(ChannelRole::count))
+                x.role = 0;
+        }
         engine.setExpression(ch, x);
 
         // After setName (which clears it): the text name, from version 8.

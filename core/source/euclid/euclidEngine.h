@@ -395,6 +395,7 @@ struct Expression
     uint8_t chordChance = 100; // percent of pulses that play the chord
     uint8_t chordSpread = 0;   // 0 close .. kMaxSpread: its notes apart by octaves
     bool voiceLead = false;    // each chord voiced nearest the last (voiceLeadChord)
+    uint8_t role = 0;          // ChannelRole: what the channel is for (a label: never staged)
 
     // Groove. Avoid: a channel (1-8, 0 none) whose pulses this one rests on,
     // so a bass and a kick make one line. Swing (0-7): every second step
@@ -493,6 +494,19 @@ struct Output
     void (*lock)() = nullptr;
     void (*unlock)() = nullptr;
 };
+
+// What a channel is for (Expression::role): the screens set channels up by
+// it and mute them by it. Stored in set files (3 bits), so only add at the end.
+enum class ChannelRole : uint8_t
+{
+    none = 0,
+    bed,
+    bass,
+    melody,
+    drums,
+    count
+};
+const char* channelRoleName(ChannelRole r); // None, Bed, Bass, Melody, Drums
 
 // What happens to notes still sounding when the key changes (Engine::
 // setHeldNotes). Stored in set files (0 the default), so only add at the end.
@@ -732,6 +746,9 @@ class Engine
     // A mute that changes at the next launch point (or now, while stopped),
     // for loading sets and scenes in time with everything else.
     void setMutedAtLaunch(int ch, bool muted);
+    // What the channel is for. A label, so never staged.
+    void setRole(int ch, ChannelRole r);
+    ChannelRole getRole(int ch) const;
 
     // A channel's name (channelName() index). Just a label: never staged.
     uint8_t getName(int ch) const;

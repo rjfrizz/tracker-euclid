@@ -821,7 +821,8 @@ bool sameExpression(const Expression& a, const Expression& b)
            a.keyOffset == b.keyOffset && a.ownRoot == b.ownRoot && a.ownScale == b.ownScale &&
            a.octave == b.octave && a.range == b.range && a.seqKeyMode == b.seqKeyMode &&
            a.transpose == b.transpose && a.chord == b.chord && a.chordChance == b.chordChance &&
-           a.output == b.output && a.instrument == b.instrument;
+           a.chordSpread == b.chordSpread && a.voiceLead == b.voiceLead && a.output == b.output &&
+           a.instrument == b.instrument;
 }
 
 // Key settings change which notes are generated, so like rhythm they wait
@@ -3558,6 +3559,31 @@ void Engine::setMuted(int ch, bool muted)
     c.stagedExpr.muted = muted;
     changeCount++;
     unlock();
+}
+
+const char* channelRoleName(ChannelRole r)
+{
+    static const char* const kNames[] = { "None", "Bed", "Bass", "Melody", "Drums" };
+    return r < ChannelRole::count ? kNames[static_cast<int>(r)] : kNames[0];
+}
+
+void Engine::setRole(int ch, ChannelRole r)
+{
+    if (!validChannel(ch))
+        return;
+    const uint8_t v = static_cast<uint8_t>(r < ChannelRole::count ? r : ChannelRole::none);
+    lock();
+    Channel& c = channels[ch];
+    c.expr.role = v;
+    c.pendingExpr.role = v;
+    c.stagedExpr.role = v;
+    changeCount++;
+    unlock();
+}
+
+ChannelRole Engine::getRole(int ch) const
+{
+    return validChannel(ch) ? static_cast<ChannelRole>(channels[ch].stagedExpr.role) : ChannelRole::none;
 }
 
 uint8_t Engine::getName(int ch) const

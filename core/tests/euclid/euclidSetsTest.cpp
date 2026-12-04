@@ -602,6 +602,33 @@ static void testVoiceLeadSaves()
     CHECK(deserializeSet(b, buf, sizeof(buf)) && !b.getExpression(3).voiceLead);
 }
 
+// Roles save with the set, in the header (a nibble per channel), apart from
+// voice leading, Avoid and Swing; a role is a label, so it's never staged.
+static void testRoleSaves()
+{
+    Engine a = makeEngine();
+    fill(a);
+    a.start();
+    a.setRole(1, ChannelRole::bass);
+    a.setRole(4, ChannelRole::drums);
+    CHECK(!a.hasStagedChange(1) && a.getLiveExpression(1).role == static_cast<uint8_t>(ChannelRole::bass));
+    Expression x = a.getExpression(4);
+    x.voiceLead = true;
+    x.avoid = 3;
+    x.swing = 7;
+    a.setExpression(4, x);
+    a.setRole(7, ChannelRole::melody);
+    a.commitAll();
+    uint8_t buf[kSetFileSize];
+    CHECK(serializeSet(a, 0, buf, sizeof(buf)) == kSetFileSize);
+    Engine b = makeEngine();
+    CHECK(deserializeSet(b, buf, sizeof(buf)));
+    CHECK(b.getRole(1) == ChannelRole::bass && b.getRole(4) == ChannelRole::drums);
+    CHECK(b.getRole(0) == ChannelRole::none && b.getExpression(4).voiceLead);
+    CHECK(b.getExpression(4).avoid == 3 && b.getExpression(4).swing == 7 && b.getRole(7) == ChannelRole::melody);
+    CHECK(std::string(channelRoleName(ChannelRole::melody)) == "Melody");
+}
+
 // The held-notes setting saves with a progression; files from before it
 // (a 0 there) load as release clashing.
 static void testHeldNotesSaves()
@@ -658,6 +685,7 @@ int main()
     testGrooveSaves();
     testHeldNotesSaves();
     testVoiceLeadSaves();
+    testRoleSaves();
     testCrcKnownValue();
     testRoundTrip();
     testLoadsVersion1();

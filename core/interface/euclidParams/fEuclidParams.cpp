@@ -70,6 +70,21 @@ void cEuclidParams::update()
     updateMessage();
     updateHarmony();
 
+    // Shift pressed while channel keys are held: their roles out (or back).
+    {
+        const bool shiftDown = buttons->isButtonPressed(interfaceButtonShift);
+        if (shiftDown && !shiftWasDown && view != View::perform && view != View::sets && !recHeld)
+        {
+            uint8_t keys = 0;
+            for (uint8_t ch = 0; ch < euclid::kChannels; ch++)
+                if (buttons->isButtonPressed(static_cast<uint8_t>(interfaceButton0 + ch)))
+                    keys = static_cast<uint8_t>(keys | (1u << ch));
+            if (keys != 0)
+                muteRoles(keys);
+        }
+        shiftWasDown = shiftDown;
+    }
+
     // An edit during a chain step the chain will put back: say so, once.
     {
         char what[12];
@@ -481,6 +496,9 @@ void cEuclidParams::changeParam(int16_t delta)
             return;
         case paramName:
             setRowValue(paramName, clampInt(rowValue(paramName, false) + step, 0, euclid::channelNameCount() - 1));
+            return;
+        case paramRole:
+            setRowValue(paramRole, rowValue(paramRole, false) + step);
             return;
         case paramKey:
             // One row cycles Follow, +1 ... +11, Own (SEQ's or the generator's).
@@ -1372,6 +1390,14 @@ static void functInsert()
         return;
     }
     ShiftEdits shift;
+    if (EP->view == cEuclidParams::View::params && EP->selectedParam == cEuclidParams::paramRole)
+    {
+        EP->setUpRole(EP->selectedChannel);
+        EP->refreshParams();
+        EP->refreshChannels();
+        EP->refreshRing();
+        return;
+    }
     if (EP->view == cEuclidParams::View::notes && !EP->notesSettings &&
         euclidEngine.getRhythm(EP->selectedChannel).mode == euclid::NoteMode::seq)
         EP->duplicateNote();

@@ -14,7 +14,7 @@
 namespace
 {
 const char* const kParamNames[cEuclidParams::paramCount] = {
-    "Name",      "Steps",    "Pulses",   "Rotation", "Division", "Mode",   "Chord",  "Chord chance", "Spread", "Voice lead", "Note order",
+    "Name",      "Role",     "Steps",    "Pulses",   "Rotation", "Division", "Mode",   "Chord",  "Chord chance", "Spread", "Voice lead", "Note order",
     "Key",       "Own root", "Own scale", "Octave",  "Range",  "Transpose", "Velocity",
     "Gate",      "Chance",   "MIDI channel", "Channel",
 };
@@ -613,6 +613,7 @@ void cEuclidParams::refreshParam(uint8_t param)
             snprintf(t, n, "%s", name != nullptr ? name : "-");
             break;
         }
+        case paramRole: snprintf(t, n, "%s", euclid::channelRoleName(euclidEngine.getRole(selectedChannel))); break;
         case paramSteps: snprintf(t, n, "%d", r.steps); break;
         case paramPulses: snprintf(t, n, "%d", r.pulses); break;
         case paramRotation: snprintf(t, n, "%d", r.rotation); break;

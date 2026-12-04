@@ -16,6 +16,7 @@ class cEuclidParams : public ModuleBase
     enum Param : uint8_t
     {
         paramName = 0,
+        paramRole,
         paramSteps,
         paramPulses,
         paramRotation,
@@ -245,6 +246,11 @@ class cEuclidParams : public ModuleBase
     void moveNoteCursor(int8_t delta);
     void changeParam(int16_t delta);
     void toggleMute(uint8_t ch);
+    // Roles (roleEuclidParams.cpp): Insert on the Role row sets the channel
+    // up; Shift with channel keys held mutes their roles.
+    void setUpRole(uint8_t ch);
+    void muteRoles(uint8_t keys);
+    bool shiftWasDown = false; // update() watches for Shift going down
 
     // Note view editing.
     void addNote(uint8_t note);
