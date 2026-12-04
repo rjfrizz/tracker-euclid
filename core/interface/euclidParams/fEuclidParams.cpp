@@ -540,6 +540,12 @@ void cEuclidParams::changeParam(int16_t delta)
         case paramChance:
             euclidEngine.setProbability(ch, static_cast<uint8_t>(clampInt(x.probability + delta, 0, 100)));
             break;
+        case paramSwing:
+        case paramLayBack:
+        case paramGhosts:
+        case paramAvoid:
+            setRowValue(selectedParam, rowValue(selectedParam, false) + step);
+            return;
         case paramMidiChannel:
             euclidEngine.setMidiChannel(ch, static_cast<uint8_t>(clampInt(x.midiChannel + delta, 1, 16)));
             break;

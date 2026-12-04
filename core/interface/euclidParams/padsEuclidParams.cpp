@@ -28,6 +28,12 @@ int clampInt(int v, int lo, int hi)
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+// Ghost pulses: up to the channel's steps (the engine takes no more), 31 at most.
+int ghostMax(const euclid::Rhythm& r)
+{
+    return r.steps < 31 ? r.steps : 31;
+}
+
 // 0 = Follow, 1-11 = +N, 12 = Own, for SEQ's key mode or the generator's.
 int keyIndex(const euclid::Expression& x, bool seq)
 {
@@ -89,6 +95,10 @@ cEuclidParams::PadMap cEuclidParams::padMapFor(uint8_t row) const
         case paramVelocity: return { PadMap::level, kPads, 1, 127 };
         case paramGate: return { PadMap::level, kPads, 1, euclid::kGateLegato };
         case paramChance: return { PadMap::level, kPads, 0, 100 };
+        case paramSwing: return { PadMap::list, 8, 0, 0 };
+        case paramLayBack: return { PadMap::list, 8, 0, 0 };
+        case paramGhosts: return { PadMap::list, static_cast<uint8_t>(ghostMax(r) + 1), 0, 0 };
+        case paramAvoid: return { PadMap::list, euclid::kChannels + 1, 0, 0 }; // pad 1 = off
         case paramMidiChannel: return { PadMap::list, 16, 1, 0 };
 
         case paramEnabled: return { PadMap::list, 2, 0, 0 };
@@ -148,6 +158,10 @@ int cEuclidParams::rowValue(uint8_t row, bool live) const
         case paramVelocity: return x.velocity;
         case paramGate: return x.gate;
         case paramChance: return x.probability;
+        case paramSwing: return x.swing;
+        case paramLayBack: return x.layBack;
+        case paramGhosts: return x.ghostPulses;
+        case paramAvoid: return x.avoid;
         case paramMidiChannel: return x.midiChannel;
 
         case paramEnabled: return x.enabled ? 1 : 0;
@@ -281,6 +295,28 @@ void cEuclidParams::setRowValue(uint8_t row, int v)
         case paramVelocity: euclidEngine.setVelocity(ch, static_cast<uint8_t>(clampInt(v, 1, 127))); break;
         case paramGate: euclidEngine.setGate(ch, static_cast<uint8_t>(clampInt(v, 1, 100))); break;
         case paramChance: euclidEngine.setProbability(ch, static_cast<uint8_t>(clampInt(v, 0, 100))); break;
+        case paramSwing:
+            x.swing = static_cast<uint8_t>(clampInt(v, 0, 7));
+            euclidEngine.setExpression(ch, x);
+            break;
+        case paramLayBack:
+            x.layBack = static_cast<uint8_t>(clampInt(v, 0, 7));
+            euclidEngine.setExpression(ch, x);
+            break;
+        case paramGhosts:
+            x.ghostPulses = static_cast<uint8_t>(clampInt(v, 0, ghostMax(r)));
+            euclidEngine.setExpression(ch, x);
+            break;
+        case paramAvoid:
+        {
+            // Off or another channel: a channel can't avoid itself.
+            int a = clampInt(v, 0, euclid::kChannels);
+            if (a == ch + 1)
+                a = v > x.avoid ? (a < euclid::kChannels ? a + 1 : x.avoid) : a - 1;
+            x.avoid = static_cast<uint8_t>(a);
+            euclidEngine.setExpression(ch, x);
+            break;
+        }
         case paramMidiChannel: euclidEngine.setMidiChannel(ch, static_cast<uint8_t>(clampInt(v, 1, 16))); break;
 
         case paramEnabled: euclidEngine.setEnabled(ch, v != 0); break;

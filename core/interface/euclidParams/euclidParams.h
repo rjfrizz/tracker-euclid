@@ -36,6 +36,10 @@ class cEuclidParams : public ModuleBase
         paramVelocity,
         paramGate,
         paramChance,
+        paramSwing,
+        paramLayBack,
+        paramGhosts,
+        paramAvoid,
         paramMidiChannel,
         paramEnabled,
         paramCount

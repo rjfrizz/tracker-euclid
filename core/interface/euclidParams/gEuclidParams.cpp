@@ -16,7 +16,8 @@ namespace
 const char* const kParamNames[cEuclidParams::paramCount] = {
     "Name",      "Role",     "Steps",    "Pulses",   "Rotation", "Division", "Mode",   "Chord",  "Chord chance", "Spread", "Voice lead", "Note order",
     "Key",       "Own root", "Own scale", "Octave",  "Range",  "Transpose", "Velocity",
-    "Gate",      "Chance",   "MIDI channel", "Channel",
+    "Gate",      "Chance",   "Swing",    "Lay back", "Ghost pulses", "Avoid",
+    "MIDI channel", "Channel",
 };
 
 const char* const kGlobalNames[cEuclidParams::globalCount] = { "Tempo", "Root", "Scale", "Launch" };
@@ -656,6 +657,30 @@ void cEuclidParams::refreshParam(uint8_t param)
                 snprintf(t, n, "%d%%", euclid::gatePercentOf(x.gate));
             break;
         case paramChance: snprintf(t, n, "%d%%", x.probability); break;
+        case paramSwing: // every second step later, up to half a step
+            if (x.swing == 0)
+                snprintf(t, n, "Off");
+            else
+                snprintf(t, n, "%d", x.swing);
+            break;
+        case paramLayBack: // every step this many micro-steps late
+            if (x.layBack == 0)
+                snprintf(t, n, "Off");
+            else
+                snprintf(t, n, "%d", x.layBack);
+            break;
+        case paramGhosts: // quiet pulses on the rests
+            if (x.ghostPulses == 0)
+                snprintf(t, n, "Off");
+            else
+                snprintf(t, n, "%d", x.ghostPulses);
+            break;
+        case paramAvoid: // rests where that channel starts a pulse
+            if (x.avoid == 0)
+                snprintf(t, n, "Off");
+            else
+                snprintf(t, n, "Ch %d", x.avoid);
+            break;
         case paramMidiChannel:
             if (x.output == euclid::ChannelOutput::sampler)
                 snprintf(t, n, "Sampler"); // set on the Synth page (Instr)
