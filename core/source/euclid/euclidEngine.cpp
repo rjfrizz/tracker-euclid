@@ -3738,4 +3738,118 @@ void loadDemoDefaults(Engine& e)
     }
 }
 
+namespace
+{
+bool noteInKey(int note, const Key& k)
+{
+    const uint16_t mask = scaleDef[k.scale <= MAX_SCALE ? k.scale : 0] | 1u;
+    return (mask >> ((note - k.root + 120) % 12)) & 1u;
+}
+
+int snapInKey(int note, const Key& k)
+{
+    for (int d = 0; d < 6; d++)
+    {
+        if (noteInKey(note - d, k))
+            return note - d;
+        if (noteInKey(note + d, k))
+            return note + d;
+    }
+    return note;
+}
+
+int stepInKey(int note, int dir, const Key& k)
+{
+    note = snapInKey(note, k);
+    do
+        note += dir;
+    while (note > 0 && note < 127 && !noteInKey(note, k));
+    return note;
+}
+} // namespace
+
+const char* noteTransformName(NoteTransform t)
+{
+    static const char* const kNames[] = { "Invert", "Reverse", "Rotate", "Up a step", "Down a step" };
+    static_assert(sizeof(kNames) / sizeof(kNames[0]) == static_cast<size_t>(NoteTransform::count),
+                  "a name for every transform");
+    return t < NoteTransform::count ? kNames[static_cast<uint8_t>(t)] : "?";
+}
+
+bool transformNotes(Engine& e, int ch, NoteTransform t)
+{
+    if (ch < 0 || ch >= kChannels || t >= NoteTransform::count)
+        return false;
+    const Rhythm r = e.getRhythm(ch);
+    const Key key = e.getGlobalKey();
+    const uint8_t entries = entryCount(r);
+    if (r.noteCount == 0 || entries == 0)
+        return false;
+
+    uint8_t start[kMaxNotes], length[kMaxNotes], order[kMaxNotes];
+    int notes[kMaxNotes];
+    for (uint8_t i = 0; i < entries; i++)
+    {
+        start[i] = entryStart(r, i);
+        length[i] = entryLength(r, i);
+        order[i] = i;
+    }
+    for (uint8_t i = 0; i < r.noteCount; i++)
+        notes[i] = r.notes[i];
+
+    switch (t)
+    {
+        case NoteTransform::invert:
+        {
+            // Each entry's first note turned round the middle of the range,
+            // the rest of the entry moved with it.
+            int lo = 127, hi = 0;
+            for (uint8_t i = 0; i < entries; i++)
+            {
+                const int n = notes[start[i]];
+                lo = n < lo ? n : lo;
+                hi = n > hi ? n : hi;
+            }
+            for (uint8_t i = 0; i < entries; i++)
+            {
+                const int first = notes[start[i]];
+                const int shift = snapInKey(lo + hi - first, key) - first;
+                for (uint8_t j = 0; j < length[i]; j++)
+                    notes[start[i] + j] += shift;
+            }
+            break;
+        }
+        case NoteTransform::reverse:
+            for (uint8_t i = 0; i < entries; i++)
+                order[i] = static_cast<uint8_t>(entries - 1 - i);
+            break;
+        case NoteTransform::rotate:
+            for (uint8_t i = 0; i < entries; i++)
+                order[i] = static_cast<uint8_t>((i + entries - 1) % entries);
+            break;
+        default:
+            for (uint8_t i = 0; i < r.noteCount; i++)
+                notes[i] = stepInKey(notes[i], t == NoteTransform::stepUp ? 1 : -1, key);
+            break;
+    }
+
+    uint8_t out[kMaxNotes];
+    uint16_t ties = 0;
+    uint8_t count = 0;
+    for (uint8_t i = 0; i < entries; i++)
+    {
+        const uint8_t from = order[i];
+        for (uint8_t j = 0; j < length[from] && count < kMaxNotes; j++)
+        {
+            if (j > 0)
+                ties = static_cast<uint16_t>(ties | (1u << count));
+            const int n = notes[start[from] + j];
+            out[count++] = static_cast<uint8_t>(n < 0 ? 0 : (n > 127 ? 127 : n));
+        }
+    }
+    e.setNotes(ch, out, count, ties);
+    return true;
+}
+
+
 } // namespace euclid

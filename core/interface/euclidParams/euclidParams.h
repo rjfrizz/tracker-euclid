@@ -42,8 +42,12 @@ class cEuclidParams : public ModuleBase
         paramAvoid,
         paramMidiChannel,
         paramEnabled,
+        // On the Note page's settings only (not the Params page): pick a
+        // transformation of the SEQ notes; Insert applies it.
+        paramTransform,
         paramCount
     };
+    static constexpr uint8_t kParamsPageRows = paramTransform; // the Params page's rows
 
     enum class View : uint8_t
     {
@@ -98,9 +102,11 @@ class cEuclidParams : public ModuleBase
     bool isShiftSettings() const { return view == View::shift && shiftSettings; }
     // The Note page's settings list (Note again): the Params page's note
     // settings, row by row.
-    static constexpr uint8_t kNoteParamCount = 12;
+    static constexpr uint8_t kNoteParamCount = 13;
     static const uint8_t kNoteParams[kNoteParamCount];
     bool notesSettings = false;
+    uint8_t transformChoice = 0; // the Transform row's pick (euclid::NoteTransform)
+    void applyTransform();
     bool isNoteSettings() const { return view == View::notes && notesSettings; }
     uint8_t paramForRow(uint8_t row) const { return isNoteSettings() && row < kNoteParamCount ? kNoteParams[row] : row; }
     uint8_t noteRowOf(uint8_t param) const
@@ -146,7 +152,7 @@ class cEuclidParams : public ModuleBase
             return performRowCount();
         if (isNoteSettings())
             return kNoteParamCount;
-        return view == View::params ? static_cast<uint8_t>(paramCount) : 0;
+        return view == View::params ? kParamsPageRows : 0;
     }
 
     enum GlobalParam : uint8_t

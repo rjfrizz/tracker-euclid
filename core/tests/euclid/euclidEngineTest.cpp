@@ -740,6 +740,33 @@ static void testDyads()
     CHECK(std::string(laneValueName(LaneKind::chord, static_cast<int8_t>(ChordType::dyad11))) == "Dy11");
 }
 
+// Note transformations: whole entries, a chord (C E tied) keeping its shape.
+static void testTransformNotes()
+{
+    auto after = [](NoteTransform t, std::vector<uint8_t>& notes, uint16_t& ties) {
+        Engine e = makeSeqEngine(Key{0, 2}, {}); // C major
+        const uint8_t list[] = { 60, 64, 67, 62 };
+        e.setNotes(0, list, 4, 1u << 1); // [C E] G D
+        CHECK(transformNotes(e, 0, t));
+        const Rhythm r = e.getRhythm(0);
+        notes.assign(r.notes, r.notes + r.noteCount);
+        ties = r.tieMask;
+    };
+    std::vector<uint8_t> n;
+    uint16_t ties = 0;
+    after(NoteTransform::reverse, n, ties);
+    CHECK((n == std::vector<uint8_t>{62, 67, 60, 64}) && ties == (1u << 3));
+    after(NoteTransform::rotate, n, ties);
+    CHECK((n == std::vector<uint8_t>{62, 60, 64, 67}) && ties == (1u << 2));
+    after(NoteTransform::invert, n, ties); // round C..G: C->G, G->C, D->F
+    CHECK((n == std::vector<uint8_t>{67, 71, 60, 65}) && ties == (1u << 1));
+    after(NoteTransform::stepUp, n, ties);
+    CHECK((n == std::vector<uint8_t>{62, 65, 69, 64}) && ties == (1u << 1));
+    after(NoteTransform::stepDown, n, ties);
+    CHECK((n == std::vector<uint8_t>{59, 62, 65, 60}) && ties == (1u << 1));
+    CHECK(std::string(noteTransformName(NoteTransform::stepDown)) == "Down a step");
+}
+
 static void testChordChance()
 {
     Engine e = makeChordEngine(NoteMode::scaleUp, ChordType::triad, 1, Key{0, 2});
@@ -2619,6 +2646,7 @@ int main()
 {
     testChordSpread();
     testDyads();
+    testTransformNotes();
     testQueuedProgressionChangesOnTheBar();
     testGroove();
     testOrderOnScalesAndArps();

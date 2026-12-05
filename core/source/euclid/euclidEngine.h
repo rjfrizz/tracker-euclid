@@ -1039,6 +1039,24 @@ class Engine
 
 void loadDemoDefaults(Engine& e);
 
+// Note transformations on a channel's SEQ list (DeSantis, "Creating
+// Variation 3"), a whole entry (a note, or tied notes: a chord) at a time,
+// its shape kept: invert (upside down round the middle of its range, in the
+// key), reverse, rotate (each pulse takes the entry before's notes; the
+// rhythm stays), a scale step up or down. In the global key; staged like any
+// note edit. Shared by the Tracker and the Pocket.
+enum class NoteTransform : uint8_t
+{
+    invert = 0,
+    reverse,
+    rotate,
+    stepUp,
+    stepDown,
+    count
+};
+const char* noteTransformName(NoteTransform t); // Invert, Reverse, Rotate, Up a step, Down a step
+bool transformNotes(Engine& e, int ch, NoteTransform t);
+
 } // namespace euclid
 
 extern euclid::Engine euclidEngine;

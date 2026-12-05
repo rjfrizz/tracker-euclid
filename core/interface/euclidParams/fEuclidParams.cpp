@@ -407,8 +407,8 @@ void cEuclidParams::moveFocus(int8_t delta)
     int next = static_cast<int>(selectedParam) + delta;
     if (next < 0)
         next = 0;
-    if (next >= paramCount)
-        next = paramCount - 1;
+    if (next >= kParamsPageRows)
+        next = kParamsPageRows - 1;
     selectedParam = static_cast<uint8_t>(next);
     refreshFrame();
     refreshPads();
@@ -451,6 +451,11 @@ void cEuclidParams::changeParam(int16_t delta)
 
     switch (selectedParam)
     {
+        case paramTransform:
+            transformChoice = static_cast<uint8_t>(
+              clampInt(transformChoice + step, 0, static_cast<int>(euclid::NoteTransform::count) - 1));
+            refreshParam(paramTransform);
+            return;
         case paramSteps:
             euclidEngine.setSteps(ch, static_cast<uint8_t>(clampInt(r.steps + delta, 1, euclid::kMaxSteps)));
             rhythmChanged = true;
@@ -710,6 +715,27 @@ void cEuclidParams::deleteNote()
         noteCursor = static_cast<uint8_t>(entries - 2);
     refreshNotes();
     refreshFrame();
+}
+
+// Insert on the Note settings' Transform row: the SEQ notes transformed
+// (staged like any note edit).
+void cEuclidParams::applyTransform()
+{
+    const uint8_t ch = selectedChannel;
+    const euclid::NoteTransform t = static_cast<euclid::NoteTransform>(transformChoice);
+    char text[48];
+    if (euclidEngine.getRhythm(ch).mode != euclid::NoteMode::seq)
+        snprintf(text, sizeof(text), "Transform works on SEQ's notes");
+    else if (!euclid::transformNotes(euclidEngine, ch, t))
+        return;
+    else
+        snprintf(text, sizeof(text), "%s: channel %d's notes%s", euclid::noteTransformName(t), ch + 1,
+                 euclidEngine.hasStagedChange(ch) ? ", Rec to apply" : "");
+    showMessage(text);
+    refreshNotes();
+    refreshParams();
+    refreshChannels();
+    refreshRing();
 }
 
 void cEuclidParams::clearNotes()
@@ -1396,6 +1422,11 @@ static void functInsert()
         return;
     }
     ShiftEdits shift;
+    if (EP->isNoteSettings() && EP->selectedParam == cEuclidParams::paramTransform)
+    {
+        EP->applyTransform();
+        return;
+    }
     if (EP->view == cEuclidParams::View::params && EP->selectedParam == cEuclidParams::paramRole)
     {
         EP->setUpRole(EP->selectedChannel);
@@ -1411,6 +1442,9 @@ static void functInsert()
 
 static void functParamsView()
 {
+    // The Transform row is the Note settings' alone.
+    if (EP->selectedParam >= cEuclidParams::kParamsPageRows)
+        EP->selectedParam = cEuclidParams::kParamsPageRows - 1;
     // Rec + Params: the scene playing (with its edits) becomes your settings.
     if (EP->recHeld)
     {

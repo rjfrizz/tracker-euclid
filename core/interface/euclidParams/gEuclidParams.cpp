@@ -17,7 +17,7 @@ const char* const kParamNames[cEuclidParams::paramCount] = {
     "Name",      "Role",     "Steps",    "Pulses",   "Rotation", "Division", "Mode",   "Chord",  "Chord chance", "Spread", "Voice lead", "Note order",
     "Key",       "Own root", "Own scale", "Octave",  "Range",  "Transpose", "Velocity",
     "Gate",      "Chance",   "Swing",    "Lay back", "Ghost pulses", "Avoid",
-    "MIDI channel", "Channel",
+    "MIDI channel", "Channel", "Transform",
 };
 
 const char* const kGlobalNames[cEuclidParams::globalCount] = { "Tempo", "Root", "Scale", "Launch" };
@@ -688,6 +688,9 @@ void cEuclidParams::refreshParam(uint8_t param)
                 snprintf(t, n, "%d", x.midiChannel);
             break;
         case paramEnabled: snprintf(t, n, "%s", x.enabled ? "On" : "Off"); break;
+        case paramTransform: // Insert applies it
+            snprintf(t, n, "%s", euclid::noteTransformName(static_cast<euclid::NoteTransform>(transformChoice)));
+            break;
         default: t[0] = 0; break;
     }
 
@@ -703,7 +706,7 @@ void cEuclidParams::refreshParam(uint8_t param)
 
 const uint8_t cEuclidParams::kNoteParams[cEuclidParams::kNoteParamCount] = {
     paramMode, paramChord, paramChordChance, paramChordSpread, paramVoiceLead, paramNoteOrder, paramKey,
-    paramOwnRoot, paramOwnScale, paramOctave, paramRange, paramTranspose,
+    paramOwnRoot, paramOwnScale, paramOctave, paramRange, paramTranspose, paramTransform,
 };
 
 // The Note page's settings: those rows of the Params page, dimmed and
@@ -758,6 +761,8 @@ uint32_t cEuclidParams::paramDimMask() const
                (1ul << paramRange);
     }
     else
+        dim |= 1ul << paramTransform; // it changes the SEQ list
+    if (r.mode != euclid::NoteMode::seq)
     {
         // Note order turns SEQ lists, scales and arps; Walk and Random
         // already go their own way.
