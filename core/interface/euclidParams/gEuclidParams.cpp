@@ -1021,18 +1021,17 @@ void cEuclidParams::refreshChannels()
         return;
     }
 
-    // On the Perform page the keys are effects: key 1 Freeze (lit while
-    // held), the rest for more to come.
+    // On the Perform page the keys are the tools, lit while on.
     if (view == View::perform)
     {
-        static const char* const kPerformKeys[8] = { "Freeze", "Walk", "Arp", "Scale", "Chord", "Pulses", "Prog", "" };
+        static const char* const kPerformKeys[8] = { "Freeze", "Walk", "Arp", "Scale", "Chord", "Pulses", "Prog", "Heat" };
         for (uint8_t i = 0; i < 8; i++)
         {
-            const bool on = i < 7 && performToolOn(i);
+            const bool on = performToolOn(i);
             display.setControlColors(channelLabel[i], on ? theme.performMutedTrackLabelsColors
                                                          : theme.activeLabelsColors);
             display.setControlText(channelLabel[i], kPerformKeys[i]);
-            display.setControlText2(channelLabel[i], i < 7 ? (on ? "on" : "off") : "");
+            display.setControlText2(channelLabel[i], on ? "on" : "off");
             display.refreshControl(channelLabel[i]);
         }
         return;
