@@ -86,6 +86,10 @@ const char* chordTypeName(ChordType t)
         case ChordType::sus4: return "Sus4";
         case ChordType::power: return "Power";
         case ChordType::quartal: return "Quartal";
+        case ChordType::dyad3: return "Dyad 3rd";
+        case ChordType::dyad4: return "Dyad 4th";
+        case ChordType::dyad9: return "Dyad 9th";
+        case ChordType::dyad11: return "Dyad 11th";
         default: return "?";
     }
 }
@@ -298,6 +302,10 @@ uint8_t chordSteps(ChordType t, uint8_t* steps)
     static const uint8_t kSus4[] = { 0, 3, 4 };
     static const uint8_t kPower[] = { 0, 4 };
     static const uint8_t kQuartal[] = { 0, 3, 6 };
+    static const uint8_t kDyad3[] = { 0, 2 };
+    static const uint8_t kDyad4[] = { 0, 3 };
+    static const uint8_t kDyad9[] = { 0, 8 };
+    static const uint8_t kDyad11[] = { 0, 10 };
 
     const uint8_t* src = nullptr;
     uint8_t n = 1;
@@ -310,6 +318,10 @@ uint8_t chordSteps(ChordType t, uint8_t* steps)
         case ChordType::sus4: src = kSus4; n = sizeof(kSus4); break;
         case ChordType::power: src = kPower; n = sizeof(kPower); break;
         case ChordType::quartal: src = kQuartal; n = sizeof(kQuartal); break;
+        case ChordType::dyad3: src = kDyad3; n = sizeof(kDyad3); break;
+        case ChordType::dyad4: src = kDyad4; n = sizeof(kDyad4); break;
+        case ChordType::dyad9: src = kDyad9; n = sizeof(kDyad9); break;
+        case ChordType::dyad11: src = kDyad11; n = sizeof(kDyad11); break;
         default: break;
     }
     for (uint8_t i = 0; i < n; i++)
@@ -551,7 +563,10 @@ const char* laneValueName(LaneKind k, int8_t v)
         return "-";
     static const char* const modes[] = { "SEQ", "Rand", "Walk", "ScUp", "ScUD", "ArUp", "ArUD" };
     static const char* const orders[] = { "Fwd", "Back", "Pong", "Rand" };
-    static const char* const chords[] = { "One", "Triad", "7th", "9th", "Sus2", "Sus4", "Power", "4ths" };
+    static const char* const chords[] = { "One", "Triad", "7th", "9th", "Sus2", "Sus4",
+                                          "Power", "4ths", "Dy3", "Dy4", "Dy9", "Dy11" };
+    static_assert(sizeof(chords) / sizeof(chords[0]) == static_cast<size_t>(ChordType::count),
+                  "a short name for every chord");
     switch (k)
     {
         case LaneKind::mode: return modes[v];

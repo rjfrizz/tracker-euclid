@@ -88,6 +88,13 @@ enum class ChordType : uint8_t
     sus4,    // 1 4 5
     power,   // 1 5
     quartal, // stacked 4ths
+    // Two notes (dyads), the second this many scale steps up: a third, a
+    // fourth, a ninth, an eleventh (Power is the fifth). Added after the
+    // others so saved sets keep their chords.
+    dyad3,  // 1 3
+    dyad4,  // 1 4
+    dyad9,  // 1 9
+    dyad11, // 1 11
     count
 };
 

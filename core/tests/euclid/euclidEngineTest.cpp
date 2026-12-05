@@ -724,6 +724,22 @@ static void testArps()
     CHECK((playFor(ninth, 6) == std::vector<uint8_t>{36, 40, 43, 47, 50, 36}));
 }
 
+// Dyads: the note and one more, that many scale steps up (in C major: a
+// major third on C, a minor one on D).
+static void testDyads()
+{
+    Engine third = makeChordEngine(NoteMode::scaleUp, ChordType::dyad3, 1, Key{0, 2});
+    CHECK((playFor(third, 2) == std::vector<uint8_t>{36, 40, 38, 41})); // C E, D F
+    Engine fourth = makeChordEngine(NoteMode::scaleUp, ChordType::dyad4, 1, Key{0, 2});
+    CHECK((playFor(fourth, 2) == std::vector<uint8_t>{36, 41, 38, 43})); // C F, D G
+    Engine ninth = makeChordEngine(NoteMode::scaleUp, ChordType::dyad9, 1, Key{0, 2});
+    CHECK((playFor(ninth, 2) == std::vector<uint8_t>{36, 50, 38, 52})); // C D', D E'
+    Engine eleventh = makeChordEngine(NoteMode::scaleUp, ChordType::dyad11, 1, Key{0, 2});
+    CHECK((playFor(eleventh, 2) == std::vector<uint8_t>{36, 53, 38, 55})); // C F', D G'
+    CHECK(std::string(chordTypeName(ChordType::dyad11)) == "Dyad 11th");
+    CHECK(std::string(laneValueName(LaneKind::chord, static_cast<int8_t>(ChordType::dyad11))) == "Dy11");
+}
+
 static void testChordChance()
 {
     Engine e = makeChordEngine(NoteMode::scaleUp, ChordType::triad, 1, Key{0, 2});
@@ -2602,6 +2618,7 @@ static void testQueuedProgressionChangesOnTheBar()
 int main()
 {
     testChordSpread();
+    testDyads();
     testQueuedProgressionChangesOnTheBar();
     testGroove();
     testOrderOnScalesAndArps();

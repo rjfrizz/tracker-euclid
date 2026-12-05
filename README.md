@@ -20,7 +20,7 @@ EUCLID is a Euclidean sequencer: eight channels of Euclidean rhythms that choose
 - **Euclidean rhythms**: steps (up to 32), pulses, rotation and step length (1/32 to 1/4, with triplets), with any step added or muted by hand on the pads.
 - **Notes**: play a list you enter (SEQ), or let the channel generate them: random, walk, scale up or up-and-down, and arpeggios.
 - **Key**: every channel follows the master key (new sequences do by default), sits a fixed interval from it, or keeps its own key.
-- **Chords** stacked on each note (triads, 7ths, 9ths, sus, power, 4ths), with a chance of playing them, a **spread** that opens them up by octaves, and **voice leading**: each chord voiced nearest the last, the bass kept where it is.
+- **Chords** stacked on each note (triads, 7ths, 9ths, sus, power, 4ths, and two-note dyads: a 3rd, 4th, 9th or 11th over the note), with a chance of playing them, a **spread** that opens them up by octaves, and **voice leading**: each chord voiced nearest the last, the bass kept where it is.
 - **Roles**: mark a channel as Bed, Bass, Melody or Drums. Insert on its Role row sets it up for that role. Hold a channel key and press Shift to take every channel with its role out (or back) at the launch point; hold a bed's key and a melody's key together to drop to the groove alone.
 - **Feel**: velocity, gate (up to 800%, or legato) and probability.
 - **Groove**: **swing** (every second step later, up to half a step), **lay back** (every step a little behind the beat), **ghost pulses** (a second, quiet Euclidean pattern on the rests, replaying the last notes softly) and **avoid** (rest wherever another channel starts a pulse, so a bass and a kick make one line).
