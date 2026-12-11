@@ -539,6 +539,11 @@ const char* noteModeName(NoteMode m)
         case NoteMode::scaleUpDown: return "Scale up-down";
         case NoteMode::arpUp: return "Arp up";
         case NoteMode::arpUpDown: return "Arp up-down";
+        case NoteMode::scale3s: return "Scale in 3s";
+        case NoteMode::scale4s: return "Scale in 4s";
+        case NoteMode::scale5s: return "Scale in 5s";
+        case NoteMode::arp4ths: return "Arp 4ths";
+        case NoteMode::arp5ths: return "Arp 5ths";
         default: return "?";
     }
 }
@@ -561,7 +566,10 @@ const char* laneValueName(LaneKind k, int8_t v)
 {
     if (v < 0 || v >= laneValueCount(k))
         return "-";
-    static const char* const modes[] = { "SEQ", "Rand", "Walk", "ScUp", "ScUD", "ArUp", "ArUD" };
+    static const char* const modes[] = { "SEQ", "Rand", "Walk", "ScUp", "ScUD", "ArUp", "ArUD",
+                                         "Sc3s", "Sc4s", "Sc5s", "Ar4", "Ar5" };
+    static_assert(sizeof(modes) / sizeof(modes[0]) == static_cast<size_t>(NoteMode::count),
+                  "a short name for every mode");
     static const char* const orders[] = { "Fwd", "Back", "Pong", "Rand" };
     static const char* const chords[] = { "One", "Triad", "7th", "9th", "Sus2", "Sus4",
                                           "Power", "4ths", "Dy3", "Dy4", "Dy9", "Dy11" };
@@ -1452,6 +1460,48 @@ uint8_t scaleIntervals(const Key& key, uint8_t* intervals)
 // The note order (SEQ's Fwd, Back, Pong, Rand) on a scale or arp run: Fwd
 // as the mode says (up, or up and down), Back the other way round (down, or
 // down and up), Pong up and down whichever, Rand anywhere in the run.
+bool isScalePattern(NoteMode m)
+{
+    return m >= NoteMode::scale3s && m < NoteMode::count;
+}
+
+namespace
+{
+// A scale pattern as a list over `range` scale steps: its length, and the
+// scale step at each place in it.
+int16_t patternLength(NoteMode m, int16_t range)
+{
+    switch (m)
+    {
+        case NoteMode::scale3s:
+        case NoteMode::scale4s:
+        case NoteMode::scale5s:
+        {
+            // Groups of k, each a step higher, the last ending at the top.
+            const int16_t k = static_cast<int16_t>(3 + (static_cast<int>(m) - static_cast<int>(NoteMode::scale3s)));
+            const int16_t groups = range - k + 1 > 1 ? static_cast<int16_t>(range - k + 1) : 1;
+            return static_cast<int16_t>(groups * k);
+        }
+        case NoteMode::arp4ths: return static_cast<int16_t>(range > 1 ? (range - 1) / 3 + 1 : 1);
+        case NoteMode::arp5ths: return static_cast<int16_t>(range > 1 ? (range - 1) / 4 + 1 : 1);
+        default: return range;
+    }
+}
+
+int16_t patternDegree(NoteMode m, int16_t i)
+{
+    switch (m)
+    {
+        case NoteMode::scale3s: return static_cast<int16_t>(i / 3 + i % 3);
+        case NoteMode::scale4s: return static_cast<int16_t>(i / 4 + i % 4);
+        case NoteMode::scale5s: return static_cast<int16_t>(i / 5 + i % 5);
+        case NoteMode::arp4ths: return static_cast<int16_t>(3 * i);
+        case NoteMode::arp5ths: return static_cast<int16_t>(4 * i);
+        default: return i;
+    }
+}
+} // namespace
+
 int16_t Engine::advanceRun(Channel& c, int16_t i, int16_t n, bool upDown)
 {
     if (n <= 1)
@@ -1529,7 +1579,36 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
         return 1;
     }
 
+    // A scale pattern: its place in the pattern (c.degree), played and
+    // moved on as a run is, then chords stack on its note as on a scale.
     int16_t& d = c.degree;
+    int16_t played = 0;
+    if (isScalePattern(c.active.mode))
+    {
+        const int16_t n = patternLength(c.active.mode, range);
+        if (c.seedNote >= 0)
+        {
+            int best = 0, bestDistance = 1000;
+            for (int16_t k = 0; k < n; k++)
+            {
+                const int note = noteFor(patternDegree(c.active.mode, k));
+                const int dist = note > c.seedNote ? note - c.seedNote : c.seedNote - note;
+                if (dist < bestDistance)
+                {
+                    bestDistance = dist;
+                    best = k;
+                }
+            }
+            d = static_cast<int16_t>(best);
+            c.seedNote = -1;
+        }
+        if (d < 0 || d >= n)
+            d = 0;
+        played = patternDegree(c.active.mode, d);
+        d = advanceRun(c, d, n, false);
+    }
+    else
+    {
     if (c.seedNote >= 0)
     {
         // Coming in: from the scale note nearest the last note.
@@ -1568,10 +1647,11 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
     if (d >= range)
         d = static_cast<int16_t>(range - 1);
 
-    const int16_t played = d;
+    played = d;
 
     if (c.active.mode == NoteMode::scaleUp || c.active.mode == NoteMode::scaleUpDown)
         d = advanceRun(c, d, range, c.active.mode == NoteMode::scaleUpDown);
+    }
 
     // A chord stacks scale steps on the chosen note; chord tones may reach
     // above the range.
@@ -3420,6 +3500,20 @@ uint32_t Engine::repeatLength(int ch) const
             }
             bool upDown = r.mode == NoteMode::scaleUpDown || r.mode == NoteMode::arpUpDown;
             notePeriod = upDown && n > 1 ? 2 * (n - 1) : n;
+            break;
+        }
+        case NoteMode::scale3s:
+        case NoteMode::scale4s:
+        case NoteMode::scale5s:
+        case NoteMode::arp4ths:
+        case NoteMode::arp5ths:
+        {
+            if (r.direction == NoteDirection::random)
+                return 0;
+            uint8_t intervals[12];
+            const uint32_t len = scaleIntervals(keyFor(x, globalActive), intervals);
+            const uint32_t n = static_cast<uint32_t>(patternLength(r.mode, static_cast<int16_t>(len * x.range)));
+            notePeriod = r.direction == NoteDirection::pingPong && n > 1 ? 2 * (n - 1) : n;
             break;
         }
         default: return 0; // Random, Walk

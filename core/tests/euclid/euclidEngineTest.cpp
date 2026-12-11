@@ -2508,6 +2508,43 @@ static void testOrderOnScalesAndArps()
     CHECK(arpFwd.size() == 4 && arpFwd[0] < arpFwd[1] && arpFwd[1] < arpFwd[2]);
 }
 
+// Scale patterns: in 3s (and 4s, 5s) groups climb a step at a time; 4ths
+// and 5ths stack across the range; Order turns them round.
+static void testScalePatterns()
+{
+    auto play = [](NoteMode mode, NoteDirection dir, int n, uint8_t range = 1) {
+        reset();
+        Engine e = makeGeneratedEngine(mode, zeroBelow);
+        e.setGlobalKey(Key{0, 2}); // C major, from C (36)
+        e.setDirection(0, dir);
+        Expression x = e.getExpression(0);
+        x.range = range;
+        e.setExpression(0, x);
+        e.start();
+        run(e, 48 * static_cast<uint32_t>(n));
+        e.stop();
+        return playedNotes();
+    };
+    CHECK((play(NoteMode::scale3s, NoteDirection::forward, 9) ==
+           std::vector<uint8_t>{36, 38, 40, 38, 40, 41, 40, 41, 43}));
+    // Back: down in 3s from the top.
+    CHECK((play(NoteMode::scale3s, NoteDirection::backward, 7) ==
+           std::vector<uint8_t>{36, 47, 45, 43, 45, 43, 41}));
+    CHECK((play(NoteMode::scale4s, NoteDirection::forward, 8) ==
+           std::vector<uint8_t>{36, 38, 40, 41, 38, 40, 41, 43}));
+    CHECK((play(NoteMode::scale5s, NoteDirection::forward, 6) == std::vector<uint8_t>{36, 38, 40, 41, 43, 38}));
+    // The last group ends at the top, then it starts again.
+    const auto threes = play(NoteMode::scale3s, NoteDirection::forward, 16);
+    CHECK(threes.size() == 16 && threes[14] == 47 && threes[15] == 36);
+    // 4ths and 5ths over two octaves: C F B E A, C G D A.
+    CHECK((play(NoteMode::arp4ths, NoteDirection::forward, 6, 2) ==
+           std::vector<uint8_t>{36, 41, 47, 52, 57, 36}));
+    CHECK((play(NoteMode::arp5ths, NoteDirection::forward, 5, 2) == std::vector<uint8_t>{36, 43, 50, 57, 36}));
+    CHECK((play(NoteMode::arp4ths, NoteDirection::pingPong, 8, 2) ==
+           std::vector<uint8_t>{36, 41, 47, 52, 57, 52, 47, 41}));
+    CHECK(std::string(noteModeName(NoteMode::scale4s)) == "Scale in 4s");
+}
+
 // Groove: Avoid makes a bass rest under the kick; Swing puts every second
 // step late; Lay back every step; ghost pulses play softly on rests.
 static void testGroove()
@@ -2645,6 +2682,7 @@ static void testQueuedProgressionChangesOnTheBar()
 int main()
 {
     testChordSpread();
+    testScalePatterns();
     testDyads();
     testTransformNotes();
     testQueuedProgressionChangesOnTheBar();

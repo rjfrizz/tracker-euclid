@@ -73,8 +73,18 @@ enum class NoteMode : uint8_t
     scaleUpDown,
     arpUp,      // climbs the chord's tones across the range
     arpUpDown,
+    // Patterns up the scale (added after the others so saved sets keep
+    // their modes). Order turns them round: Back descends, Ping-pong goes up
+    // and back down.
+    scale3s,    // in 3s: C D E, D E F, E F G... each group a step higher
+    scale4s,    // in 4s: C D E F, D E F G...
+    scale5s,    // in 5s
+    arp4ths,    // the scale in 4ths across the range: C F B E...
+    arp5ths,    // in 5ths: C G D A...
     count
 };
+// Whether a mode is one of the scale patterns (in 3s-5s, 4ths, 5ths).
+bool isScalePattern(NoteMode m);
 
 // Chords, as scale steps stacked on the note played, so they follow the
 // channel's scale. Stored in set files, so only add at the end.
