@@ -18,7 +18,7 @@ EUCLID is a Euclidean sequencer: eight channels of Euclidean rhythms that choose
 
 ### Eight generative channels
 - **Euclidean rhythms**: steps (up to 32), pulses, rotation and step length (1/32 to 1/4, with triplets), with any step added or muted by hand on the pads.
-- **Notes**: play a list you enter (SEQ), or let the channel generate them: random, walk, scale up or up-and-down, and arpeggios.
+- **Notes**: play a list you enter (SEQ), or let the channel generate them: random, walk, scale up or up-and-down, arpeggios, and scale patterns: **in 3s, 4s or 5s** (C D E, D E F, E F G...) and **in 4ths or 5ths** (C F B E..., C G D A...). Note order turns them round: Back comes down, Ping-pong goes up and back.
 - **Transform** a SEQ list for variations: invert it, reverse it, rotate it a pulse, or move it a scale step up or down, chords keeping their shape (the Transform row in the Note page's settings; Insert applies it).
 - **Key**: every channel follows the master key (new sequences do by default), sits a fixed interval from it, or keeps its own key.
 - **Chords** stacked on each note (triads, 7ths, 9ths, sus, power, 4ths, and two-note dyads: a 3rd, 4th, 9th or 11th over the note), with a chance of playing them, a **spread** that opens them up by octaves, and **voice leading**: each chord voiced nearest the last, the bass kept where it is.
@@ -47,7 +47,7 @@ New synths need no firmware change: see [`euclid-synths/`](euclid-synths/README.
 ### The Perform page: playing it live
 Eight tools on the keys under the screen. One press turns a tool on, the next turns it off, and each has its own tab of settings, including which channels it reaches (Shift + the wheel on a channel picks every channel with its role).
 - **Freeze**: holds the notes. The wheel then glides (or jumps) on through each channel's next few notes, and letting go carries on from there. **Octaves on top** adds each held note an octave or two up, softer.
-- **Walk**, **Arp** and **Scale**: every channel plays in that mode for as long as the tool is on.
+- **Walk**, **Arp** and **Scale**: every channel plays in that mode for as long as the tool is on. Scale's **Pattern** picks up, up-down or one of the scale patterns.
 - **Chord**: a chord on every note, with the wheel turning it through its inversions and a spread to open it up.
 - **Pulses**: more pulses on every channel, and a **Range** up to three octaves wider.
 - **Progression**: the master key moves through a progression's chords, each on its own beat (so changes can come every half bar), round and round. There are twelve built in, such as vamps, gospel I–IV, Andalusian, line cliché, ii–V–I, falling sequences, and lifts up a step or a minor third. There are also four of your own to edit, and the pads jump straight to a chord. **Held notes** sets what happens to notes still sounding when the chord changes: the ones outside the new key are cut (the default), all are kept, or all are cut.

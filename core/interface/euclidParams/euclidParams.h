@@ -342,7 +342,7 @@ class cEuclidParams : public ModuleBase
     uint8_t performTab = 0;
     uint8_t performOn = 0;
     bool performArpUpDown = false;
-    bool performScaleUpDown = false;
+    uint8_t performScalePattern = 0; // the Scale tool's Pattern: Up, Up-down, in 3s-5s, 4ths, 5ths
     uint8_t performChord = 1;  // euclid::ChordType, triad to start
     int8_t performSpread = -1; // the Chord tool's spread: -1 the channels' own
     uint8_t performPulses = 2; // Pulses adds
@@ -452,7 +452,7 @@ class cEuclidParams : public ModuleBase
 
     char ringText[16];
     char ringText2[32];
-    char valueText[paramCount][12];
+    char valueText[paramCount][16]; // "Scale up-down" and the like
     char globalText[globalCount][12];
     char noteHeaderText[40];
     char setText[8][8];

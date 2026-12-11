@@ -63,7 +63,15 @@ const char* const kToolNames[toolCount] = { "Freeze", "Walk", "Arp", "Scale", "C
 const char* const kFreezeRows[] = { "Freeze", "Morph", "Move", "Notes ahead", "Bend range", "Octaves on top" };
 const char* const kWalkRows[] = { "Walk" };
 const char* const kArpRows[] = { "Arp", "Direction" };
-const char* const kScaleRows[] = { "Scale", "Direction" };
+const char* const kScaleRows[] = { "Scale", "Pattern" };
+// The Scale tool's patterns: runs up the scale, then the scale patterns.
+const euclid::NoteMode kScalePatterns[] = { euclid::NoteMode::scaleUp, euclid::NoteMode::scaleUpDown,
+                                            euclid::NoteMode::scale3s, euclid::NoteMode::scale4s,
+                                            euclid::NoteMode::scale5s, euclid::NoteMode::arp4ths,
+                                            euclid::NoteMode::arp5ths };
+const char* const kScalePatternNames[] = { "Up", "Up-down", "In 3s", "In 4s", "In 5s", "4ths", "5ths" };
+constexpr uint8_t kScalePatternCount = sizeof(kScalePatterns) / sizeof(kScalePatterns[0]);
+static_assert(sizeof(kScalePatternNames) / sizeof(kScalePatternNames[0]) == kScalePatternCount, "a name each");
 const char* const kChordRows[] = { "Chord", "Type", "Inversion", "Spread" };
 const char* const kPulsesRows[] = { "Pulses", "Add", "Range" };
 const char* const kHeatRows[] = { "Heat", "Way", "Builds over", "Built" };
@@ -160,7 +168,7 @@ void cEuclidParams::applyPerformMode()
     else if (performOn & (1u << toolArp))
         mode = static_cast<int8_t>(performArpUpDown ? euclid::NoteMode::arpUpDown : euclid::NoteMode::arpUp);
     else if (performOn & (1u << toolScale))
-        mode = static_cast<int8_t>(performScaleUpDown ? euclid::NoteMode::scaleUpDown : euclid::NoteMode::scaleUp);
+        mode = static_cast<int8_t>(kScalePatterns[performScalePattern < kScalePatternCount ? performScalePattern : 0]);
     euclidEngine.setModeOverride(mode);
     const uint8_t modeTool = (performOn & (1u << toolArp)) ? toolArp : ((performOn & (1u << toolScale)) ? toolScale : toolWalk);
     euclidEngine.setOverrideMasks(performMask[modeTool], performMask[toolChord], performMask[toolPulses]);
@@ -333,7 +341,9 @@ void cEuclidParams::changePerform(int16_t delta)
                     euclidEngine.setFreezeOctaves(static_cast<uint8_t>(clampInt(euclidEngine.getFreezeOctaves() + dir, 0, 2)));
                 break;
             case toolArp: performArpUpDown = dir > 0; break;
-            case toolScale: performScaleUpDown = dir > 0; break;
+            case toolScale:
+                performScalePattern = static_cast<uint8_t>(clampInt(performScalePattern + dir, 0, kScalePatternCount - 1));
+                break;
             case toolChord:
                 if (row == 1)
                     performChord = static_cast<uint8_t>(
@@ -514,9 +524,10 @@ void cEuclidParams::refreshPerform()
                 dim |= 1ul << 4; // no bends
             break;
         }
-        case toolArp:
+        case toolArp: snprintf(performText[1], tn, "%s", performArpUpDown ? "Up-down" : "Up"); break;
         case toolScale:
-            snprintf(performText[1], tn, "%s", (tab == toolArp ? performArpUpDown : performScaleUpDown) ? "Up-down" : "Up");
+            snprintf(performText[1], tn, "%s",
+                     kScalePatternNames[performScalePattern < kScalePatternCount ? performScalePattern : 0]);
             break;
         case toolChord:
         {
