@@ -581,6 +581,29 @@ uint8_t keyChangeCount();
 const Progression& keyChange(uint8_t i);
 // A short chord name for a slot in a key: "Am", "G7", "Ddor"...
 void progressionChordName(const ProgSlot& s, uint8_t homeRoot, char* out, size_t length);
+// How a progression sits in a key: each chord's scale against the key's
+// notes. Fits: every chord's scale in the key. Borrows: its first chord's
+// root, 3rd and 5th in the key, some notes from outside along the way.
+// Elsewhere: its first chord isn't, so the key changes audibly as it starts.
+enum class ProgFitKind : uint8_t
+{
+    fits = 0,
+    borrows,
+    elsewhere
+};
+struct ProgFit
+{
+    ProgFitKind kind = ProgFitKind::fits;
+    uint16_t outside = 0;  // pitch classes (bit per note, C = bit 0) it brings from outside the key
+    uint16_t firstOut = 0; // its first chord's root, 3rd and 5th outside the key
+    Key first, last;       // its first and last chords' keys
+};
+ProgFit progressionFit(const Progression& p, const Key& home);
+// Pitch classes spelt from a key's root, space-separated: the flat 2nd, 3rd,
+// 6th and 7th as flats (borrowed notes mostly are: "Bb Eb"), the rest as
+// sharps (a raised 4th: F#).
+void spellNotes(uint16_t mask, uint8_t root, char* out, size_t length);
+
 // User progressions: kUserProgs of them, kept in a file (euclidSets.h).
 constexpr int kUserProgs = 4;
 

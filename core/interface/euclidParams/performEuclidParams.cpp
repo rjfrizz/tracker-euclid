@@ -117,6 +117,100 @@ bool isUserProg(uint8_t i)
 {
     return i >= firstUserProg();
 }
+// The key a progression is offered against: its home while one plays,
+// the master key otherwise.
+euclid::Key progHomeKey()
+{
+    return euclidEngine.isProgressing() ? euclidEngine.getProgressionHome() : euclidEngine.getLiveGlobalKey();
+}
+// The order Pick offers them in, for the key now: the presets that fit it,
+// then ones that borrow (fewest notes first), then ones that start
+// elsewhere; the key changes and user ones after, as they are.
+constexpr uint8_t kMaxProgList = 64;
+uint8_t progOrder(uint8_t* order)
+{
+    const uint8_t count = progCount() < kMaxProgList ? progCount() : kMaxProgList;
+    const uint8_t presets = euclid::progressionPresetCount();
+    const euclid::Key home = progHomeKey();
+    uint16_t rank[kMaxProgList];
+    for (uint8_t i = 0; i < count; i++)
+    {
+        order[i] = i;
+        if (i < presets)
+        {
+            const euclid::ProgFit f = euclid::progressionFit(progAt(i), home);
+            rank[i] = static_cast<uint16_t>(static_cast<uint8_t>(f.kind) * 100 + __builtin_popcount(f.outside));
+        }
+        else
+            rank[i] = 1000;
+    }
+    // Insertion sort: stable, so equal ones keep their order.
+    for (uint8_t i = 1; i < presets && i < count; i++)
+        for (uint8_t j = i; j > 0 && rank[order[j]] < rank[order[j - 1]]; j--)
+        {
+            const uint8_t t = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = t;
+        }
+    return count;
+}
+// A progression index's place in that order, and the index at a place.
+uint8_t progPosition(uint8_t index)
+{
+    uint8_t order[kMaxProgList];
+    const uint8_t n = progOrder(order);
+    for (uint8_t k = 0; k < n; k++)
+        if (order[k] == index)
+            return k;
+    return 0;
+}
+uint8_t progAtPosition(int pos)
+{
+    uint8_t order[kMaxProgList];
+    const uint8_t n = progOrder(order);
+    return order[pos < 0 ? 0 : (pos >= n ? n - 1 : pos)];
+}
+// How progression i fits the key: a short tag for the Pick row, and a line
+// saying how (the Pocket's footer).
+const char* progFitTag(uint8_t i)
+{
+    const euclid::Progression& p = progAt(i);
+    if (p.once || p.count == 0)
+        return "";
+    switch (euclid::progressionFit(p, progHomeKey()).kind)
+    {
+        case euclid::ProgFitKind::fits: return " (fits)";
+        case euclid::ProgFitKind::borrows: return " (borrows)";
+        default: return " (new key)";
+    }
+}
+void progFitLine(uint8_t i, char* out, size_t length)
+{
+    const euclid::Progression& p = progAt(i);
+    const euclid::Key home = progHomeKey();
+    const euclid::ProgFit f = euclid::progressionFit(p, home);
+    char notes[40];
+    if (p.count == 0)
+        snprintf(out, length, "Empty: edit it to start");
+    else if (p.once)
+        snprintf(out, length, "Key change to %s %s: it stays", euclid::rootName(f.last.root),
+                 euclid::scaleName(f.last.scale));
+    else if (f.kind == euclid::ProgFitKind::fits)
+        snprintf(out, length, "Fits %s %s: every chord in the key", euclid::rootName(home.root),
+                 euclid::scaleName(home.scale));
+    else if (f.kind == euclid::ProgFitKind::borrows)
+    {
+        euclid::spellNotes(f.outside, home.root, notes, sizeof(notes));
+        snprintf(out, length, "In %s %s, borrows %s", euclid::rootName(home.root), euclid::scaleName(home.scale),
+                 notes);
+    }
+    else
+    {
+        euclid::spellNotes(f.firstOut, home.root, notes, sizeof(notes));
+        snprintf(out, length, "Starts in %s %s (%s): new key", euclid::rootName(f.first.root),
+                 euclid::scaleName(f.first.scale), notes);
+    }
+}
 // The key the chords are named in: the progression's home while it plays.
 uint8_t progHomeRoot()
 {
@@ -379,9 +473,13 @@ void cEuclidParams::changePerform(int16_t delta)
             case toolProg:
                 if (row == 1)
                 {
-                    // Another progression (playing on, if it's on).
-                    performProg = static_cast<uint8_t>(clampInt(performProg + dir, 0, progCount() - 1));
+                    // Another progression (playing on, if it's on), in the
+                    // order they fit the key, and how it fits.
+                    performProg = progAtPosition(progPosition(performProg) + dir);
                     performProgSlot = 0;
+                    char line[64];
+                    progFitLine(performProg, line, sizeof(line));
+                    showMessage(line);
                     if (euclidEngine.isProgressing() && progAt(performProg).count > 0)
                         euclidEngine.startProgression(progAt(performProg));
                 }
@@ -571,12 +669,12 @@ void cEuclidParams::refreshPerform()
             const euclid::Progression& p = progAt(performProg);
             const uint8_t home = progHomeRoot();
             if (isUserProg(performProg))
-                snprintf(performText[1], tn, "%s",
-                         p.count > 0 ? p.name : "(empty: edit to start)");
+                snprintf(performText[1], tn, "%s%s", p.count > 0 ? p.name : "(empty: edit to start)",
+                         progFitTag(performProg));
             else if (p.once)
                 snprintf(performText[1], tn, "Key: %s", p.name);
             else
-                snprintf(performText[1], tn, "%s", p.name);
+                snprintf(performText[1], tn, "%s%s", p.name, progFitTag(performProg));
             // The chords, the one playing in brackets.
             const bool playing = euclidEngine.isProgressing();
             const uint8_t at = euclidEngine.getProgressionSlot();

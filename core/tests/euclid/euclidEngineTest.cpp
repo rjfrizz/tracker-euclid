@@ -767,6 +767,38 @@ static void testTransformNotes()
     CHECK(std::string(noteTransformName(NoteTransform::stepDown)) == "Down a step");
 }
 
+// Progressions against a key (C major): all in it, borrowing on the way,
+// or starting elsewhere; borrowed notes spelt as flats.
+static void testProgressionFit()
+{
+    const Key c{0, 2};
+    auto prog = [](std::vector<std::pair<uint8_t, uint8_t>> chords) {
+        Progression p;
+        for (auto& ch : chords)
+        {
+            p.slot[p.count].root = ch.first;
+            p.slot[p.count].scale = ch.second;
+            p.count++;
+        }
+        return p;
+    };
+    // Each chord's whole scale counts: C major, D Dorian, F Lydian are all
+    // C major's notes (F major would bring Bb).
+    const ProgFit fits = progressionFit(prog({{0, 2}, {2, 3}, {5, 4}}), c);
+    CHECK(fits.kind == ProgFitKind::fits && fits.outside == 0);
+    const ProgFit borrows = progressionFit(prog({{0, 2}, {10, 2}}), c); // C, then Bb major
+    CHECK(borrows.kind == ProgFitKind::borrows && borrows.firstOut == 0);
+    char text[32];
+    spellNotes(borrows.outside, 0, text, sizeof(text));
+    CHECK(std::string(text) == "Eb Bb");
+    const ProgFit elsewhere = progressionFit(prog({{2, 2}, {7, 2}}), c); // D major first
+    CHECK(elsewhere.kind == ProgFitKind::elsewhere && elsewhere.first.root == 2 && elsewhere.last.root == 7);
+    spellNotes(elsewhere.firstOut, 0, text, sizeof(text));
+    CHECK(std::string(text) == "F#");
+    for (uint8_t i = 0; i < progressionPresetCount(); i++) // every preset gets a kind
+        CHECK(progressionFit(progressionPreset(i), c).kind <= ProgFitKind::elsewhere);
+}
+
 static void testChordChance()
 {
     Engine e = makeChordEngine(NoteMode::scaleUp, ChordType::triad, 1, Key{0, 2});
@@ -2685,6 +2717,7 @@ int main()
     testScalePatterns();
     testDyads();
     testTransformNotes();
+    testProgressionFit();
     testQueuedProgressionChangesOnTheBar();
     testGroove();
     testOrderOnScalesAndArps();

@@ -3,6 +3,7 @@
 #include "scales.h"
 
 #include <math.h>
+#include <stdio.h>
 
 euclid::Engine euclidEngine;
 
@@ -2958,6 +2959,76 @@ const Progression& keyChange(uint8_t i)
         ready[i] = true;
     }
     return built[i];
+}
+
+namespace
+{
+// A key's notes, and its root, 3rd and 5th (scale steps 1, 3, 5), as
+// pitch-class masks.
+uint16_t keyNotes(uint8_t root, uint8_t scale)
+{
+    const uint16_t m = static_cast<uint16_t>((scaleDef[scale <= MAX_SCALE ? scale : 0] | 1u) & 0xFFF);
+    root = static_cast<uint8_t>(root % 12);
+    return static_cast<uint16_t>(((m << root) | (m >> (12 - root))) & 0xFFF);
+}
+
+uint16_t triadNotes(uint8_t root, uint8_t scale)
+{
+    const uint16_t m = static_cast<uint16_t>((scaleDef[scale <= MAX_SCALE ? scale : 0] | 1u) & 0xFFF);
+    uint16_t t = 0;
+    int step = 0;
+    for (int n = 0; n < 12 && step <= 4; n++)
+        if (m & (1u << n))
+        {
+            if (step == 0 || step == 2 || step == 4)
+                t = static_cast<uint16_t>(t | (1u << ((root + n) % 12)));
+            step++;
+        }
+    return t;
+}
+} // namespace
+
+ProgFit progressionFit(const Progression& p, const Key& home)
+{
+    ProgFit f;
+    f.first = home;
+    f.last = home;
+    const uint16_t in = keyNotes(home.root, home.scale);
+    for (uint8_t s = 0; s < p.count && s < kProgSlots; s++)
+    {
+        Key k;
+        k.root = static_cast<uint8_t>((home.root + p.slot[s].root) % 12);
+        k.scale = p.slot[s].scale;
+        if (s == 0)
+        {
+            f.first = k;
+            f.firstOut = static_cast<uint16_t>(triadNotes(k.root, k.scale) & ~in);
+        }
+        f.last = k;
+        f.outside = static_cast<uint16_t>(f.outside | (keyNotes(k.root, k.scale) & ~in));
+    }
+    f.kind = f.outside == 0 ? ProgFitKind::fits : (f.firstOut == 0 ? ProgFitKind::borrows : ProgFitKind::elsewhere);
+    return f;
+}
+
+void spellNotes(uint16_t mask, uint8_t root, char* out, size_t length)
+{
+    static const char* const kFlats[12] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    if (out == nullptr || length == 0)
+        return;
+    out[0] = 0;
+    size_t n = 0;
+    for (uint8_t i = 0; i < 12; i++)
+    {
+        const uint8_t note = static_cast<uint8_t>((root + i) % 12);
+        if (!(mask & (1u << note)))
+            continue;
+        const bool flat = i == 1 || i == 3 || i == 8 || i == 10;
+        const int w = snprintf(out + n, length - n, "%s%s", n > 0 ? " " : "", flat ? kFlats[note] : rootName(note));
+        if (w < 0 || static_cast<size_t>(w) >= length - n)
+            break;
+        n += static_cast<size_t>(w);
+    }
 }
 
 void progressionChordName(const ProgSlot& s, uint8_t homeRoot, char* out, size_t length)
