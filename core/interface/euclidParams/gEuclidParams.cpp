@@ -479,7 +479,8 @@ void cEuclidParams::fillLanes(strEuclidPanelData& panelData)
           (x.lanes[static_cast<int>(euclid::LaneKind::order)].on ? 8 : 0) |
           (x.lanes[static_cast<int>(euclid::LaneKind::chord)].on ? 16 : 0) |
           (x.lanes[static_cast<int>(euclid::LaneKind::sample)].on ? 32 : 0) |
-          (x.lanes[static_cast<int>(euclid::LaneKind::pulses)].on ? 64 : 0));
+          (x.lanes[static_cast<int>(euclid::LaneKind::pulses)].on ? 64 : 0) |
+          (x.lanes[static_cast<int>(euclid::LaneKind::grace)].on ? 128 : 0));
         auto laneValue = [&](euclid::LaneKind k) -> const char* {
             const euclid::Lane& ln = x.lanes[static_cast<int>(k)];
             const int8_t at = euclidEngine.getLaneStep(i, k);
@@ -510,6 +511,7 @@ void cEuclidParams::fillLanes(strEuclidPanelData& panelData)
             snprintf(t, sizeof(t), "%sp", p);
             add(s0, n0, t);
         }
+        add(s0, n0, laneValue(euclid::LaneKind::grace));
         if (strlen(s0) > 13)
             s0[13] = 0; // as much as the column holds
         l.shift = s0[0] != 0 ? s0 : nullptr;

@@ -341,9 +341,9 @@ struct Shift
 
 // More Shift lanes, beside the pitch one: each step sets the channel's
 // mode, division, note order (SEQ, scales and arps), chord, sample instrument (sampler
-// output; 0-based) or pulses (that cycle's, in the rhythm's steps; more than
-// the steps play every step) for the notes it applies to, or
-// is kLaneNone (the channel's own setting). Each lane has its own length and
+// output; 0-based), pulses (that cycle's, in the rhythm's steps; more than
+// the steps play every step) or grace notes (a Grace, before the note) for
+// the notes it applies to, or is kLaneNone (the channel's own setting). Each lane has its own length and
 // advance; division and pulses lanes only change per cycle, so a cycle keeps
 // one step length and one rhythm. Stored in set files, so only add at the end.
 enum class LaneKind : uint8_t
@@ -354,6 +354,7 @@ enum class LaneKind : uint8_t
     chord,
     sample,
     pulses,
+    grace,
     count
 };
 constexpr int kLaneKinds = static_cast<int>(LaneKind::count);
@@ -371,6 +372,32 @@ struct Lane
             v = kLaneNone;
     }
 };
+
+// Grace notes: quick notes into the note a pulse plays, on the beat, the
+// note itself coming in after them (kGraceMicroSteps each). Steps are scale
+// steps in the channel's key, from the top note of a chord (the melody);
+// Lead is a semitone below. Softer than the note. On a one-shot sample
+// they're the same sound again: a flam, or a drag. Stored in set files, so
+// only add at the end.
+enum class Grace : uint8_t
+{
+    up1 = 0, // the step above
+    down1,   // the step below
+    lead,    // a semitone below
+    up2,     // two steps down into it
+    down2,   // two steps up into it
+    up3,     // three
+    down3,
+    mordent, // the note, the step above, the note
+    turn,    // above, the note, below, the note
+    flam,    // the note itself, quickly first
+    count
+};
+constexpr int kMaxGraceNotes = 3;
+constexpr uint8_t kGraceMicroSteps = 8; // a grace note's length (a 1/96: about 25 ms at 100 bpm)
+// A grace's notes, as scale steps from the note (semitones for Lead); how many.
+uint8_t graceSteps(Grace g, int8_t* steps);
+const char* graceName(Grace g); // long name, for help lines
 
 // How many values a lane's steps can take (besides none).
 uint8_t laneValueCount(LaneKind k);
@@ -902,7 +929,7 @@ class Engine
         uint8_t shiftIndex = 0;    // the Shift step in use (per cycle: all cycle long)
         uint32_t laneCounter[kLaneKinds] = {};
         uint8_t laneIndex[kLaneKinds] = {};
-        int8_t lanePlayed[kLaneKinds] = { -1, -1, -1, -1, -1, -1 };
+        int8_t lanePlayed[kLaneKinds] = { -1, -1, -1, -1, -1, -1, -1 };
         int8_t cyclePulses = -1; // this cycle's pulses (a pulses lane), -1 = the rhythm's
         int8_t overrideSeen = -1; // the mode override it last played in
         int16_t seedNote = -1;    // a generated mode starts nearest this, once
@@ -926,6 +953,28 @@ class Engine
         bool avoidHit = false; // the avoided channel starts a pulse with this step
         uint32_t notesPlayed = 0;
         uint16_t gateRemaining = 0;
+
+        // Grace notes playing before a pulse's notes, and those notes,
+        // waiting to be struck when they're done.
+        uint8_t graceNotes[kMaxGraceNotes] = {};
+        uint8_t graceCount = 0;    // 0: none playing
+        uint8_t graceAt = 0;       // the one sounding
+        uint8_t graceLeft = 0;     // micro-steps until the next
+        uint8_t graceLength = 0;   // micro-steps each
+        uint8_t graceVelocity = 0;
+        bool graceSounding = false; // graceNotes[graceAt] is on
+        bool graceSampler = false;
+        uint8_t graceMidiChannel = 1;
+        struct Strike
+        {
+            uint8_t notes[kMaxVoices] = {};
+            uint8_t count = 0;
+            uint8_t velocity = 100;
+            uint16_t gate = 1;
+            bool legato = false;
+            uint8_t instrument = 0;
+        } strike;
+        bool strikePending = false;
 
         struct ModState
         {
@@ -951,11 +1000,16 @@ class Engine
     void resetChannelPosition(Channel& c);
     void closeNote(Channel& c);
     void triggerStep(Channel& c);
+    void strikeNotes(Channel& c, Channel::Strike s);
+    void startGraces(Channel& c, Grace g, const Channel::Strike& s);
+    void tickGraces(Channel& c);
+    void endGraces(Channel& c, bool strike); // strike: the notes waiting play now
     uint8_t nextNotes(Channel& c, uint8_t* notes);
     uint8_t nextSeqNotes(Channel& c, uint8_t* notes);
     uint8_t nextGeneratedNotes(Channel& c, uint8_t* notes);
     bool rollChord(const Channel& c);
     int shiftNote(const Channel& c, int note, int8_t amount) const;
+    int stepNote(const Channel& c, int note, int8_t amount, bool scaleSteps) const;
     uint8_t modRotationAt(const Mod& m, uint32_t t) const;
     void morphChannel(int ch, int amount);
     void setSounding(Channel& c, const uint8_t* notes, uint8_t count);

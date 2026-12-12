@@ -8,7 +8,7 @@ namespace euclid
 namespace
 {
 // Where a lane is in a channel record: the first four together, the ones
-// added in version 11 after the hand changes.
+// added in version 11 (and Grace, 13) after the hand changes.
 size_t laneOffset(int k)
 {
     const int first = static_cast<int>(LaneKind::sample);
@@ -261,10 +261,16 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
     else if (version == 11)
     {
         headerSize = kSetHeaderSize;
-        channelSize = kSetChannelSize;
+        channelSize = kSetV12ChannelSize;
         fileSize = kSetV11FileSize;
     }
     else if (version == 12)
+    {
+        headerSize = kSetHeaderSize;
+        channelSize = kSetV12ChannelSize;
+        fileSize = kSetV12FileSize;
+    }
+    else if (version == 13)
     {
         headerSize = kSetHeaderSize;
         channelSize = kSetChannelSize;
@@ -395,8 +401,10 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
         if (version >= 9)
         {
             // The Sample and Pulses lanes came in version 11, after the
-            // hand changes.
-            const int kinds = version >= 11 ? kLaneKinds : static_cast<int>(LaneKind::sample);
+            // hand changes, and Grace in 13.
+            const int kinds = version >= 13   ? kLaneKinds
+                              : version >= 11 ? static_cast<int>(LaneKind::grace)
+                                              : static_cast<int>(LaneKind::sample);
             for (int k = 0; k < kinds; k++)
             {
                 const uint8_t* q = p + laneOffset(k);
@@ -463,7 +471,7 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
     // or none, from the launch point.
     if (version >= 12)
     {
-        const uint8_t* q = buf + kSetProgOffset;
+        const uint8_t* q = buf + (version >= 13 ? kSetProgOffset : kSetV12ProgOffset);
         if (q[0] == 1 || q[0] == 2)
         {
             engine.setProgressionVoicing(enumOr(q[1], ProgVoicing::count, ProgVoicing::smooth));

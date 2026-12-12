@@ -185,6 +185,56 @@ static void toVersion3Layout(const uint8_t* v4, uint8_t* v3, uint8_t version)
         v3[kSetV3FileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
 }
 
+static void putCrc(uint8_t* buf, size_t size)
+{
+    const uint32_t crc = crc32(buf, size - 4);
+    for (int i = 0; i < 4; i++)
+        buf[size - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+}
+
+// A version 12 file from this version's: the records without the Grace
+// lane, the progression after them.
+static void toVersion12(const uint8_t* buf, uint8_t* v12)
+{
+    std::memcpy(v12, buf, kSetHeaderSize);
+    v12[4] = 12;
+    for (int ch = 0; ch < kChannels; ch++)
+        std::memcpy(v12 + kSetHeaderSize + ch * kSetV12ChannelSize, buf + kSetHeaderSize + ch * kSetChannelSize,
+                    kSetV12ChannelSize);
+    std::memcpy(v12 + kSetV12ProgOffset, buf + kSetProgOffset, kSetProgSize);
+    putCrc(v12, kSetV12FileSize);
+}
+
+// The Grace lane saves; a version 12 file (from before it) loads with it
+// off, and its progression where it was.
+static void testGraceLaneSaves()
+{
+    Engine a = makeEngine();
+    fill(a);
+    Expression x = a.getExpression(3);
+    Lane& g = x.lanes[static_cast<int>(LaneKind::grace)];
+    g.on = true;
+    g.length = 3;
+    g.advance = ShiftAdvance::perPulse;
+    g.step[0] = static_cast<int8_t>(Grace::turn);
+    a.setExpression(3, x);
+    a.startProgression(progressionPreset(1));
+    uint8_t buf[kSetFileSize];
+    CHECK(serializeSet(a, 0, buf, sizeof(buf), true) == kSetFileSize);
+    Engine b = makeEngine();
+    CHECK(deserializeSet(b, buf, sizeof(buf)));
+    const Lane& bg = b.getExpression(3).lanes[static_cast<int>(LaneKind::grace)];
+    CHECK(bg.on && bg.length == 3 && bg.advance == ShiftAdvance::perPulse && bg.step[0] == static_cast<int8_t>(Grace::turn));
+
+    uint8_t v12[kSetV12FileSize];
+    toVersion12(buf, v12);
+    Engine c = makeEngine();
+    CHECK(deserializeSet(c, v12, sizeof(v12)));
+    CHECK(!c.getExpression(3).lanes[static_cast<int>(LaneKind::grace)].on);
+    CHECK(c.getExpression(3).lanes[3].on == a.getExpression(3).lanes[3].on);
+    CHECK(c.isProgressing() && std::string(c.getProgression().name) == "Gospel I-IV");
+}
+
 // A progression saved with a set (a scene from the Perform page): loading
 // it plays it; a version 11 file (no progression) leaves things alone.
 static void testSetProgression()
@@ -216,13 +266,13 @@ static void testSetProgression()
     b.startProgression(p);
     serializeSet(a, 0, buf, sizeof(buf));
     CHECK(deserializeSet(b, buf, sizeof(buf)) && b.isProgressing());
-    // Version 11: the same without the progression's bytes.
+    // Version 11: version 12 without the progression's bytes.
+    uint8_t v12[kSetV12FileSize];
+    toVersion12(buf, v12);
     uint8_t v11[kSetV11FileSize];
-    std::memcpy(v11, buf, kSetV11FileSize - 4);
+    std::memcpy(v11, v12, kSetV11FileSize - 4);
     v11[4] = 11;
-    uint32_t crc = crc32(v11, kSetV11FileSize - 4);
-    for (int i = 0; i < 4; i++)
-        v11[kSetV11FileSize - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+    putCrc(v11, kSetV11FileSize);
     CHECK(deserializeSet(b, v11, sizeof(v11)) && b.isProgressing());
 }
 
@@ -501,7 +551,8 @@ static void testRoundTrip()
     fill(a);
     uint8_t buf[kSetFileSize];
     CHECK(serializeSet(a, 3, buf, sizeof(buf)) == kSetFileSize);
-    CHECK(kSetFileSize == 3052);
+    CHECK(kSetFileSize == 3332);
+    CHECK(kSetV12FileSize == 3052);
     CHECK(kSetV11FileSize == 2980);
     CHECK(kSetV10FileSize == 2420);
     CHECK(kSetV9FileSize == 2356);
@@ -695,6 +746,7 @@ int main()
     testLoadsVersion5();
     testProgressionsFile();
     testSetProgression();
+    testGraceLaneSaves();
     testLoadsVersion10();
     testLoadsVersion7();
     testLoadsVersion6();

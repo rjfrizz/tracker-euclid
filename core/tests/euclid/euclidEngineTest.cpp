@@ -2678,6 +2678,140 @@ static void testGroove()
     }
 }
 
+// Grace notes: a Grace lane's step plays its notes on the beat, the pulse's
+// note after them (kGraceMicroSteps each), softer; every other pulse (per
+// pulse, length 2) here. Notes on and off balance, even stopped mid-grace.
+static void testGraceNotes()
+{
+    auto ons = [] {
+        std::vector<Event> out;
+        for (auto& ev : events)
+            if (ev.on)
+                out.push_back(ev);
+        return out;
+    };
+    auto balanced = [] {
+        int open = 0;
+        for (auto& ev : events)
+            open += ev.on ? 1 : -1;
+        return open == 0;
+    };
+    auto withGrace = [](Engine& e, std::vector<int8_t> steps, ShiftAdvance advance) {
+        Expression x = e.getExpression(0);
+        Lane& g = x.lanes[static_cast<int>(LaneKind::grace)];
+        g.on = true;
+        g.advance = advance;
+        g.length = static_cast<uint8_t>(steps.size());
+        for (size_t i = 0; i < steps.size(); i++)
+            g.step[i] = steps[i];
+        e.setExpression(0, x);
+    };
+    constexpr uint32_t G = kGraceMicroSteps;
+    // From the step above, every other note.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        withGrace(e, {static_cast<int8_t>(Grace::up1), kLaneNone}, ShiftAdvance::perPulse);
+        reset();
+        e.start();
+        run(e, 48 * 4);
+        e.stop();
+        const auto on = ons();
+        CHECK(on.size() == 6);
+        if (on.size() == 6)
+        {
+            CHECK(on[0].note == 62 && on[0].tick == 0 && on[0].velocity == 75);
+            CHECK(on[1].note == 60 && on[1].tick == G && on[1].velocity == 100);
+            CHECK(on[2].note == 60 && on[2].tick == 48);
+            CHECK(on[3].note == 62 && on[3].tick == 96);
+            CHECK(on[4].note == 60 && on[4].tick == 96 + G);
+            CHECK(on[5].note == 60 && on[5].tick == 144);
+        }
+        // The grace ends as its note starts.
+        CHECK(events.size() > 2 && !events[1].on && events[1].note == 62 && events[1].tick == G);
+        CHECK(balanced());
+    }
+    // A turn: above, the note, below, then the note.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        withGrace(e, {static_cast<int8_t>(Grace::turn)}, ShiftAdvance::perPulse);
+        reset();
+        e.start();
+        run(e, 48);
+        e.stop();
+        const auto on = ons();
+        CHECK(on.size() == 4 && on[0].note == 62 && on[1].note == 60 && on[2].note == 59 && on[3].note == 60);
+        CHECK(on.size() == 4 && on[1].tick == G && on[2].tick == 2 * G && on[3].tick == 3 * G);
+        CHECK(balanced());
+    }
+    // Lead is a semitone below whatever the scale; Dn1 the step below.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {62});
+        withGrace(e, {static_cast<int8_t>(Grace::lead), static_cast<int8_t>(Grace::down1)}, ShiftAdvance::perPulse);
+        reset();
+        e.start();
+        run(e, 96);
+        e.stop();
+        const auto on = ons();
+        CHECK(on.size() == 4 && on[0].note == 61 && on[2].note == 60 && on[3].note == 62);
+    }
+    // Short steps: the graces shrink to fit half of one (1/32: 24, so 4
+    // each for three).
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        Rhythm r = e.getRhythm(0);
+        r.division = Division::d1_32;
+        e.setRhythm(0, r);
+        withGrace(e, {static_cast<int8_t>(Grace::up3)}, ShiftAdvance::perPulse);
+        reset();
+        e.start();
+        run(e, 24);
+        e.stop();
+        const auto on = ons();
+        CHECK(on.size() == 4 && on[0].note == 65 && on[1].note == 64 && on[2].note == 62 && on[3].note == 60);
+        CHECK(on.size() == 4 && on[3].tick == 12);
+    }
+    // Stopped mid-grace: nothing left on, and the note never comes.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        withGrace(e, {static_cast<int8_t>(Grace::up2)}, ShiftAdvance::perPulse);
+        reset();
+        e.start();
+        run(e, G + 2);
+        e.stop();
+        run(e, 48);
+        CHECK(ons().size() == 2 && balanced());
+    }
+    // Muted mid-grace: the same.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        withGrace(e, {static_cast<int8_t>(Grace::up2)}, ShiftAdvance::perPulse);
+        reset();
+        e.start();
+        run(e, 2);
+        e.setMuted(0, true);
+        run(e, 46);
+        e.stop();
+        CHECK(ons().size() == 1 && balanced());
+    }
+    // A chord: the graces lead into its top note.
+    {
+        Engine e = makeSeqEngine(Key{0, 2}, {60});
+        {
+            Expression x = e.getExpression(0);
+            x.chord = ChordType::triad;
+            e.setExpression(0, x);
+        }
+        withGrace(e, {static_cast<int8_t>(Grace::up1)}, ShiftAdvance::perPulse);
+        reset();
+        e.start();
+        run(e, 48);
+        e.stop();
+        const auto on = ons();
+        CHECK(on.size() == 4 && on[0].note == 69 && on[0].tick == 0 && on[1].tick == G);
+        CHECK(balanced());
+    }
+}
+
 // A progression queued while playing starts at the launch point (a bar
 // line) and changes chord on beat 1 of the bars after, not beat 2.
 static void testQueuedProgressionChangesOnTheBar()
@@ -2720,6 +2854,7 @@ int main()
     testProgressionFit();
     testQueuedProgressionChangesOnTheBar();
     testGroove();
+    testGraceNotes();
     testOrderOnScalesAndArps();
     testHeldNotesAtAKeyChange();
     testVoiceLeadChord();

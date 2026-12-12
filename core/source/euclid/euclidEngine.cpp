@@ -559,6 +559,7 @@ uint8_t laneValueCount(LaneKind k)
         case LaneKind::chord: return static_cast<uint8_t>(ChordType::count);
         case LaneKind::sample: return kSampleInstruments;
         case LaneKind::pulses: return kMaxSteps + 1;
+        case LaneKind::grace: return static_cast<uint8_t>(Grace::count);
         default: return 0;
     }
 }
@@ -576,6 +577,9 @@ const char* laneValueName(LaneKind k, int8_t v)
                                           "Power", "4ths", "Dy3", "Dy4", "Dy9", "Dy11" };
     static_assert(sizeof(chords) / sizeof(chords[0]) == static_cast<size_t>(ChordType::count),
                   "a short name for every chord");
+    static const char* const graces[] = { "Up1", "Dn1", "Lead", "Up2", "Dn2", "Up3", "Dn3", "Mord", "Turn", "Flam" };
+    static_assert(sizeof(graces) / sizeof(graces[0]) == static_cast<size_t>(Grace::count),
+                  "a short name for every grace");
     switch (k)
     {
         case LaneKind::mode: return modes[v];
@@ -601,7 +605,44 @@ const char* laneValueName(LaneKind k, int8_t v)
             *t = 0;
             return counts[v];
         }
+        case LaneKind::grace: return graces[v];
         default: return "-";
+    }
+}
+
+uint8_t graceSteps(Grace g, int8_t* steps)
+{
+    switch (g)
+    {
+        case Grace::up1: steps[0] = 1; return 1;
+        case Grace::down1: steps[0] = -1; return 1;
+        case Grace::lead: steps[0] = -1; return 1; // a semitone
+        case Grace::up2: steps[0] = 2; steps[1] = 1; return 2;
+        case Grace::down2: steps[0] = -2; steps[1] = -1; return 2;
+        case Grace::up3: steps[0] = 3; steps[1] = 2; steps[2] = 1; return 3;
+        case Grace::down3: steps[0] = -3; steps[1] = -2; steps[2] = -1; return 3;
+        case Grace::mordent: steps[0] = 0; steps[1] = 1; return 2;
+        case Grace::turn: steps[0] = 1; steps[1] = 0; steps[2] = -1; return 3;
+        case Grace::flam: steps[0] = 0; return 1;
+        default: return 0;
+    }
+}
+
+const char* graceName(Grace g)
+{
+    switch (g)
+    {
+        case Grace::up1: return "From the step above";
+        case Grace::down1: return "From the step below";
+        case Grace::lead: return "From a semitone below";
+        case Grace::up2: return "Two steps down into it";
+        case Grace::down2: return "Two steps up into it";
+        case Grace::up3: return "Three steps down into it";
+        case Grace::down3: return "Three steps up into it";
+        case Grace::mordent: return "Mordent: it, above, it";
+        case Grace::turn: return "Turn: above, it, below, it";
+        case Grace::flam: return "Flam: the note twice";
+        default: return "";
     }
 }
 
@@ -927,6 +968,7 @@ void Engine::applyPending(Channel& c)
 
     if (restart)
     {
+        endGraces(c, false);
         closeNote(c);
         resetChannelPosition(c);
     }
@@ -946,6 +988,7 @@ void Engine::start()
     heardKey = globalActive;
     for (Channel& c : channels)
     {
+        endGraces(c, false);
         closeNote(c);
         if (c.pendingDirty)
             applyPending(c);
@@ -972,6 +1015,7 @@ void Engine::stop()
     running = false;
     for (Channel& c : channels)
     {
+        endGraces(c, false);
         closeNote(c);
         if (c.lastBend != 0 && out.pitchBend)
             out.pitchBend(0, c.expr.midiChannel);
@@ -1001,6 +1045,11 @@ void Engine::freeze(Engine& scratch)
     if (held == 0)
         return;
     lock();
+    // Grace notes playing on a channel it holds: the notes they lead to
+    // come in now, so Freeze holds them.
+    for (int ch = 0; ch < kChannels; ch++)
+        if (held & (1u << ch))
+            endGraces(channels[ch], true);
     frozen = true;
     frozenChannels = held;
     clockHeld = !others;
@@ -2009,6 +2058,11 @@ void invertChord(uint8_t* notes, uint8_t count, int inversion)
 
 void Engine::triggerStep(Channel& c)
 {
+    // Grace notes still playing (a step shorter than them): the notes they
+    // lead to come in now, before this step's.
+    if (c.graceCount > 0 || c.strikePending)
+        endGraces(c, true);
+
     const Rhythm& r = c.active;
     const Shift& sh = c.expr.shift;
 
@@ -2059,7 +2113,9 @@ void Engine::triggerStep(Channel& c)
 
     // The other lanes move the same way, each on its own; a division lane
     // picks the step length for the cycle on its first step.
-    int8_t laneValue[kLaneKinds] = { kLaneNone, kLaneNone, kLaneNone, kLaneNone, kLaneNone };
+    int8_t laneValue[kLaneKinds];
+    for (int8_t& v : laneValue)
+        v = kLaneNone;
     for (int k = 0; k < kLaneKinds; k++)
     {
         if (k == static_cast<int>(LaneKind::pulses))
@@ -2282,6 +2338,38 @@ void Engine::triggerStep(Channel& c)
             return;
     }
 
+    uint16_t stepLength = divisionToMicroSteps(c.stepDivision);
+    uint32_t gateLong = (static_cast<uint32_t>(stepLength) * gatePercent) / 100;
+    uint16_t gate = legato ? kGateHold : static_cast<uint16_t>(gateLong < kGateHold ? gateLong : kGateHold - 1);
+    if (gate < 1)
+        gate = 1;
+
+    Channel::Strike strike;
+    for (uint8_t i = 0; i < count; i++)
+        strike.notes[i] = notes[i];
+    strike.count = count;
+    strike.velocity = static_cast<uint8_t>(velocity);
+    strike.gate = gate;
+    strike.legato = legato;
+    strike.instrument = c.expr.instrument;
+
+    // A Grace lane's step: its notes first, the pulse's after them.
+    const int8_t grace = laneValue[static_cast<int>(LaneKind::grace)];
+    if (grace >= 0 && count > 0 && !(progressing && progMutesLanes))
+        startGraces(c, static_cast<Grace>(grace), strike);
+    else
+        strikeNotes(c, strike);
+}
+
+// A pulse's notes, struck (now, or after its grace notes).
+void Engine::strikeNotes(Channel& c, Channel::Strike s)
+{
+    uint8_t* notes = s.notes;
+    uint8_t count = s.count;
+    const int velocity = s.velocity;
+    const bool legato = s.legato;
+    const uint16_t gate = s.gate;
+
     // Legato: the notes still sounding end after the new ones start (MIDI;
     // a sampler track has one voice, so it's simply re-struck).
     uint8_t held[kMaxVoices];
@@ -2310,12 +2398,6 @@ void Engine::triggerStep(Channel& c)
     else
         closeNote(c);
 
-    uint16_t stepLength = divisionToMicroSteps(c.stepDivision);
-    uint32_t gateLong = (static_cast<uint32_t>(stepLength) * gatePercent) / 100;
-    uint16_t gate = legato ? kGateHold : static_cast<uint16_t>(gateLong < kGateHold ? gateLong : kGateHold - 1);
-    if (gate < 1)
-        gate = 1;
-
     c.openMidiChannel = c.expr.midiChannel;
     c.openSampler = c.expr.output == ChannelOutput::sampler;
     if (c.openSampler)
@@ -2324,7 +2406,7 @@ void Engine::triggerStep(Channel& c)
         if (count > 0)
         {
             if (out.sampleOn)
-                out.sampleOn(static_cast<uint8_t>(&c - channels), c.expr.instrument, notes[0],
+                out.sampleOn(static_cast<uint8_t>(&c - channels), s.instrument, notes[0],
                              static_cast<uint8_t>(velocity));
             c.noteMs = out.millis ? out.millis() : 0;
             c.openNotes[c.openCount++] = notes[0];
@@ -2376,6 +2458,126 @@ void Engine::triggerStep(Channel& c)
             out.noteOff(held[i], heldChannel);
     }
     c.gateRemaining = gate;
+}
+
+// Grace notes: each its own short note, the pulse's notes waiting until
+// they're done.
+void Engine::startGraces(Channel& c, Grace g, const Channel::Strike& s)
+{
+    int8_t steps[kMaxGraceNotes];
+    const uint8_t n = graceSteps(g, steps);
+    if (n == 0)
+    {
+        strikeNotes(c, s);
+        return;
+    }
+    // From the top note (a chord's melody); a sample track's only note.
+    const bool sampler = c.expr.output == ChannelOutput::sampler;
+    uint8_t top = s.notes[0];
+    if (!sampler)
+        for (uint8_t i = 1; i < s.count; i++)
+            top = s.notes[i] > top ? s.notes[i] : top;
+    for (uint8_t i = 0; i < n; i++)
+    {
+        const int note = stepNote(c, top, steps[i], g != Grace::lead);
+        c.graceNotes[i] = static_cast<uint8_t>(clampValue<int>(note, 0, 127));
+    }
+    // At most half the step, so the note still lands in it.
+    const uint16_t room = divisionToMicroSteps(c.stepDivision) / 2 / n;
+    c.graceLength = static_cast<uint8_t>(room < kGraceMicroSteps ? (room > 0 ? room : 1) : kGraceMicroSteps);
+    c.graceVelocity = static_cast<uint8_t>(s.velocity * 3 / 4 > 0 ? s.velocity * 3 / 4 : 1);
+    c.graceCount = n;
+    c.graceAt = 0;
+    c.graceSampler = sampler;
+    c.graceMidiChannel = c.expr.midiChannel;
+    c.strike = s;
+    c.strikePending = true;
+
+    // The notes before end as the graces start (legato ones hold on until
+    // the pulse's notes come).
+    if (!s.legato)
+        closeNote(c);
+    c.graceLeft = c.graceLength;
+    c.graceSounding = false;
+    const uint8_t note = c.graceNotes[0];
+    if (sampler)
+    {
+        if (out.sampleOn)
+            out.sampleOn(static_cast<uint8_t>(&c - channels), s.instrument, note, c.graceVelocity);
+        c.graceSounding = true;
+    }
+    else
+    {
+        bool open = false; // a legato note still sounding: not struck twice
+        for (uint8_t j = 0; j < c.openCount; j++)
+            open |= c.openNotes[j] == note;
+        if (!open)
+        {
+            if (out.noteOn)
+                out.noteOn(note, c.graceVelocity, c.graceMidiChannel);
+            c.graceSounding = true;
+        }
+    }
+}
+
+void Engine::tickGraces(Channel& c)
+{
+    if (c.graceCount == 0)
+        return;
+    if (c.graceLeft > 1)
+    {
+        c.graceLeft--;
+        return;
+    }
+    // This one's done: the next, or the pulse's notes.
+    if (c.graceSounding && !c.graceSampler && out.noteOff)
+        out.noteOff(c.graceNotes[c.graceAt], c.graceMidiChannel);
+    c.graceSounding = c.graceSounding && c.graceSampler; // a sample plays on until cut
+    c.graceAt++;
+    if (c.graceAt >= c.graceCount)
+    {
+        endGraces(c, true);
+        return;
+    }
+    c.graceLeft = c.graceLength;
+    const uint8_t note = c.graceNotes[c.graceAt];
+    if (c.graceSampler)
+    {
+        if (out.sampleOn)
+            out.sampleOn(static_cast<uint8_t>(&c - channels), c.strike.instrument, note, c.graceVelocity);
+        c.graceSounding = true;
+        return;
+    }
+    bool open = false;
+    for (uint8_t j = 0; j < c.openCount; j++)
+        open |= c.openNotes[j] == note;
+    if (!open)
+    {
+        if (out.noteOn)
+            out.noteOn(note, c.graceVelocity, c.graceMidiChannel);
+        c.graceSounding = true;
+    }
+}
+
+void Engine::endGraces(Channel& c, bool strike)
+{
+    if (c.graceSounding)
+    {
+        if (!c.graceSampler)
+        {
+            if (out.noteOff)
+                out.noteOff(c.graceNotes[c.graceAt < c.graceCount ? c.graceAt : c.graceCount - 1],
+                            c.graceMidiChannel);
+        }
+        else if (!strike && out.sampleOff)
+            out.sampleOff(static_cast<uint8_t>(&c - channels));
+    }
+    c.graceSounding = false;
+    c.graceCount = 0;
+    const bool pending = c.strikePending;
+    c.strikePending = false;
+    if (strike && pending)
+        strikeNotes(c, c.strike);
 }
 
 //------------------------------------------------------------------------------
@@ -2676,7 +2878,13 @@ uint8_t Engine::getModRotation(int ch, int k) const
 // channel plays in.
 int Engine::shiftNote(const Channel& c, int note, int8_t amount) const
 {
-    if (c.expr.shift.units == ShiftUnits::semitones)
+    return stepNote(c, note, amount, c.expr.shift.units == ShiftUnits::scaleSteps);
+}
+
+// A note moved by semitones, or by steps of the channel's scale.
+int Engine::stepNote(const Channel& c, int note, int8_t amount, bool scaleSteps) const
+{
+    if (!scaleSteps)
         return note + amount;
 
     const Key key = c.active.mode == NoteMode::seq ? seqKeyFor(c.expr, c.active, globalActive)
@@ -2784,6 +2992,14 @@ void Engine::tickChannel(Channel& c, bool launchPoint)
             c.gateRemaining--;
         if (c.gateRemaining == 0 || !c.expr.enabled || c.expr.muted)
             closeNote(c);
+    }
+    // Grace notes, then the notes they lead to.
+    if (c.graceCount > 0 || c.strikePending)
+    {
+        if (!c.expr.enabled || c.expr.muted)
+            endGraces(c, false);
+        else
+            tickGraces(c);
     }
 
     if (launchPoint && c.pendingDirty)
@@ -3466,7 +3682,10 @@ void Engine::setOutputEnabled(bool enabled)
     outputEnabled = enabled;
     if (!enabled)
         for (Channel& c : channels)
+        {
+            endGraces(c, false);
             closeNote(c);
+        }
     unlock();
 }
 

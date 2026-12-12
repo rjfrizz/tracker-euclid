@@ -1,8 +1,8 @@
 // The Shift page (Fx 2): the selected channel's hand-drawn lanes, shown as a
 // grid of up to 32 steps; pressing Fx 2 again shows the lane's settings,
 // whose first row picks the lane. The pitch lane transposes (euclid::Shift);
-// the others set the mode, division, note order, chord or sample instrument
-// (sampler channels) step by step, or leave a step at "-" for the channel's
+// the others set the mode, division, note order, chord, sample instrument
+// (sampler channels), pulses or grace notes step by step, or leave a step at "-" for the channel's
 // own (euclid::Lane).
 
 #include "euclidParams/euclidParams.h"
@@ -15,7 +15,7 @@ constexpr uint8_t kPads = 48;
 constexpr uint8_t kLanes = 1 + euclid::kLaneKinds;
 
 const char* const kShiftRowNames[cEuclidParams::shiftRowCount] = { "Lane", "Shift", "Length", "Advance", "Units" };
-const char* const kLaneNames[kLanes] = { "Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses" };
+const char* const kLaneNames[kLanes] = { "Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses", "Grace" };
 
 const char* const kShiftHelp[] = {
     "Encoder: change the step, pads pick one",
@@ -23,8 +23,8 @@ const char* const kShiftHelp[] = {
     "Fx 2: next lane, +Shift: settings",
     nullptr,
 };
-// The tabs across the top: a lane each (short, to fit seven).
-const char* const kLaneTabs[] = { "Pitch", "Mode", "Div", "Order", "Chord", "Smpl", "Puls" };
+// The tabs across the top: a lane each (short, to fit eight).
+const char* const kLaneTabs[] = { "Pitch", "Mode", "Div", "Order", "Chord", "Smpl", "Puls", "Grace" };
 static_assert(sizeof(kLaneTabs) / sizeof(kLaneTabs[0]) == kLanes, "a tab a lane");
 
 int clampInt(int v, int lo, int hi)
