@@ -160,6 +160,8 @@ size_t serializeSet(const Engine& engine, uint8_t slot, uint8_t* buf, size_t buf
             for (int i = 0; i < kShiftSteps; i++)
                 q[3 + i] = static_cast<uint8_t>(l.step[i] + 1);
         }
+        p[kSetJazzOffset] = static_cast<uint8_t>(x.language);
+        p[kSetJazzOffset + 1] = x.phrase;
         putU32(p + kSetForceOffset, r.forceOn);
         putU32(p + kSetForceOffset + 4, r.forceOff);
     }
@@ -273,6 +275,12 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
     else if (version == 13)
     {
         headerSize = kSetHeaderSize;
+        channelSize = kSetV13ChannelSize;
+        fileSize = kSetV13FileSize;
+    }
+    else if (version == 14)
+    {
+        headerSize = kSetHeaderSize;
         channelSize = kSetChannelSize;
         fileSize = kSetFileSize;
     }
@@ -355,7 +363,7 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
             x.chordChance = p[43];
             x.output = enumOr(p[44], ChannelOutput::count, ChannelOutput::midi);
             x.instrument = p[45] < kSampleInstruments ? p[45] : 0;
-            x.chordSpread = p[46] <= kMaxSpread ? p[46] : 0;
+            x.chordSpread = p[46] < kSpreadCount ? p[46] : 0;
             x.voiceLead = (p[47] & 1) != 0;
             x.avoid = static_cast<uint8_t>((p[47] >> 1) & 15);
             x.swing = static_cast<uint8_t>((p[47] >> 5) & 7);
@@ -393,6 +401,11 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
             for (int i = 0; i < kShiftSteps; i++)
                 x.shift.step[i] = static_cast<int8_t>(static_cast<int>(sh[4 + i]) - 64);
         }
+        if (version >= 14)
+        {
+            x.language = enumOr(p[kSetJazzOffset], Language::count, Language::plain);
+            x.phrase = p[kSetJazzOffset + 1] < kPhraseCount ? p[kSetJazzOffset + 1] : 0;
+        }
         if (version >= 10)
         {
             r.forceOn = getU32(p + kSetForceOffset);
@@ -402,7 +415,8 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
         {
             // The Sample and Pulses lanes came in version 11, after the
             // hand changes, and Grace in 13.
-            const int kinds = version >= 13   ? kLaneKinds
+            const int kinds = version >= 14   ? kLaneKinds
+                              : version >= 13 ? static_cast<int>(LaneKind::transpose)
                               : version >= 11 ? static_cast<int>(LaneKind::grace)
                                               : static_cast<int>(LaneKind::sample);
             for (int k = 0; k < kinds; k++)
@@ -471,7 +485,8 @@ bool deserializeSet(Engine& engine, const uint8_t* buf, size_t len, uint8_t* slo
     // or none, from the launch point.
     if (version >= 12)
     {
-        const uint8_t* q = buf + (version >= 13 ? kSetProgOffset : kSetV12ProgOffset);
+        const uint8_t* q =
+            buf + (version >= 14 ? kSetProgOffset : (version == 13 ? kSetV13ProgOffset : kSetV12ProgOffset));
         if (q[0] == 1 || q[0] == 2)
         {
             engine.setProgressionVoicing(enumOr(q[1], ProgVoicing::count, ProgVoicing::smooth));

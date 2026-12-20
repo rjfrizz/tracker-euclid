@@ -48,16 +48,20 @@
 //        300 the Sample and Pulses lanes, laid out as the other lanes
 //            (version 11)
 //        370 the Grace lane, laid out the same (version 13)
-//   3256 the progression (version 12): what loading does with it (0 leave
+//        405 the Transpose lane, the same (version 14)
+//        440 language (euclid::Language), phrase (0-7), then 0s to 448
+//   3600 the progression (version 12): what loading does with it (0 leave
 //        the one playing, 1 play this one, 2 none), voicing, pitch lanes
 //        off, held notes at a key change (euclid::HeldNotes; 0 release the
 //        clashing ones, in files from before it), then its name (16
 //        bytes), count and 16 slots of
 //        root, scale and beats, then a key change's once (bit 0; 0 in files
 //        from before it: round and round); 0s to 72 bytes
-//   3328 CRC-32 (little-endian) of bytes 0-3327
+//   3672 CRC-32 (little-endian) of bytes 0-3671
 //
 // Older files still load, and the fields they don't have get defaults:
+//   version 13 (3332 bytes: 405-byte records, the progression at 3256, CRC
+//     at 3328): no Transpose lane, language or phrasing.
 //   version 12 (3052 bytes: 370-byte records, the progression at 2976, CRC
 //     at 3048): no Grace lane.
 //   version 11 (2980 bytes: CRC at 2976): no progression.
@@ -84,10 +88,11 @@
 namespace euclid
 {
 
-constexpr uint8_t kSetVersion = 13;
+constexpr uint8_t kSetVersion = 14;
 constexpr uint8_t kSetSlots = 8;
 constexpr size_t kSetHeaderSize = 16;
-constexpr size_t kSetChannelSize = 405;
+constexpr size_t kSetChannelSize = 448;
+constexpr size_t kSetJazzOffset = 440;
 constexpr size_t kSetSampleLaneOffset = 300; // then the Pulses and Grace lanes
 constexpr size_t kSetForceOffset = 292;
 constexpr size_t kSetTextNameOffset = 140;
@@ -100,6 +105,11 @@ constexpr size_t kSetProgSize = 72;
 constexpr size_t kSetProgOnce = 5 + kProgNameLength + 3 * kProgSlots; // into the block: 69
 static_assert(kSetProgOnce < kSetProgSize, "the progression block's once");
 constexpr size_t kSetFileSize = kSetProgOffset + kSetProgSize + 4;
+
+// Version 13, read only.
+constexpr size_t kSetV13ChannelSize = 405;
+constexpr size_t kSetV13ProgOffset = kSetHeaderSize + kChannels * kSetV13ChannelSize;
+constexpr size_t kSetV13FileSize = kSetV13ProgOffset + kSetProgSize + 4;
 
 // Version 12, read only.
 constexpr size_t kSetV12ChannelSize = 370;

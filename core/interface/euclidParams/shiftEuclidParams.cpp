@@ -15,7 +15,7 @@ constexpr uint8_t kPads = 48;
 constexpr uint8_t kLanes = 1 + euclid::kLaneKinds;
 
 const char* const kShiftRowNames[cEuclidParams::shiftRowCount] = { "Lane", "Shift", "Length", "Advance", "Units" };
-const char* const kLaneNames[kLanes] = { "Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses", "Grace" };
+const char* const kLaneNames[kLanes] = { "Pitch", "Mode", "Division", "Order", "Chord", "Sample", "Pulses", "Grace", "Transpose" };
 
 const char* const kShiftHelp[] = {
     "Encoder: change the step, pads pick one",
@@ -23,8 +23,8 @@ const char* const kShiftHelp[] = {
     "Fx 2: next lane, +Shift: settings",
     nullptr,
 };
-// The tabs across the top: a lane each (short, to fit eight).
-const char* const kLaneTabs[] = { "Pitch", "Mode", "Div", "Order", "Chord", "Smpl", "Puls", "Grace" };
+// The tabs across the top: a lane each (short, to fit nine).
+const char* const kLaneTabs[] = { "Pitch", "Mode", "Div", "Order", "Chord", "Smpl", "Puls", "Grace", "Trns" };
 static_assert(sizeof(kLaneTabs) / sizeof(kLaneTabs[0]) == kLanes, "a tab a lane");
 
 int clampInt(int v, int lo, int hi)

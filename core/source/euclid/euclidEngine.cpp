@@ -91,20 +91,72 @@ const char* chordTypeName(ChordType t)
         case ChordType::dyad4: return "Dyad 4th";
         case ChordType::dyad9: return "Dyad 9th";
         case ChordType::dyad11: return "Dyad 11th";
+        case ChordType::eleventh: return "11th";
+        case ChordType::thirteenth: return "13th";
+        case ChordType::sixNine: return "6/9";
+        case ChordType::shell: return "Shell";
+        case ChordType::rootless: return "Rootless";
+        case ChordType::altered: return "Altered";
         default: return "?";
     }
 }
 
 const char* chordSpreadName(uint8_t spread)
 {
-    static const char* const kNames[kMaxSpread + 1] = { "Close", "Open", "Wide", "Widest" };
-    return kNames[spread <= kMaxSpread ? spread : 0];
+    static const char* const kNames[kSpreadCount] = { "Close", "Open", "Wide", "Widest", "Drop 2", "Drop 2+4" };
+    return kNames[spread < kSpreadCount ? spread : 0];
 }
+
+const char* languageName(Language l)
+{
+    switch (l)
+    {
+        case Language::plain: return "Plain";
+        case Language::guide: return "Guide tones";
+        case Language::bebop: return "Bebop";
+        default: return "?";
+    }
+}
+
+namespace
+{
+const uint8_t kPhrases[kPhraseCount][2] = { { 0, 0 }, { 1, 1 }, { 2, 1 }, { 2, 2 }, { 3, 1 }, { 4, 2 }, { 4, 4 }, { 6, 2 } };
+} // namespace
+
+const char* phraseName(uint8_t phrase)
+{
+    static const char* const kNames[kPhraseCount] = { "Off", "1 + 1", "2 + 1", "2 + 2", "3 + 1", "4 + 2", "4 + 4", "6 + 2" };
+    return kNames[phrase < kPhraseCount ? phrase : 0];
+}
+uint8_t phrasePlayBars(uint8_t phrase) { return kPhrases[phrase < kPhraseCount ? phrase : 0][0]; }
+uint8_t phraseRestBars(uint8_t phrase) { return kPhrases[phrase < kPhraseCount ? phrase : 0][1]; }
 
 void spreadChord(uint8_t* notes, uint8_t count, uint8_t spread)
 {
     if (count < 2 || spread == 0)
         return;
+    if (spread >= kSpreadDrop2)
+    {
+        // Drop 2 (and 4): those voices from the top, an octave down.
+        if (count < 3)
+            return;
+        uint8_t order[kMaxVoices];
+        const uint8_t n = count < kMaxVoices ? count : static_cast<uint8_t>(kMaxVoices);
+        for (uint8_t i = 0; i < n; i++)
+            order[i] = i;
+        for (uint8_t i = 1; i < n; i++)
+            for (uint8_t j = i; j > 0 && notes[order[j]] > notes[order[j - 1]]; j--)
+            {
+                const uint8_t t = order[j];
+                order[j] = order[j - 1];
+                order[j - 1] = t;
+            }
+        if (notes[order[1]] >= 12)
+            notes[order[1]] = static_cast<uint8_t>(notes[order[1]] - 12);
+        if (spread == kSpreadDrop24 && n >= 4 && notes[order[3]] >= 12)
+            notes[order[3]] = static_cast<uint8_t>(notes[order[3]] - 12);
+        return;
+    }
     if (spread > kMaxSpread)
         spread = kMaxSpread;
     // Each note's place from the lowest (equal notes keep their order).
@@ -307,6 +359,11 @@ uint8_t chordSteps(ChordType t, uint8_t* steps)
     static const uint8_t kDyad4[] = { 0, 3 };
     static const uint8_t kDyad9[] = { 0, 8 };
     static const uint8_t kDyad11[] = { 0, 10 };
+    static const uint8_t kEleventh[] = { 0, 2, 4, 6, 8, 10 };
+    static const uint8_t kThirteenth[] = { 0, 2, 4, 6, 8, 12 };
+    static const uint8_t kSixNine[] = { 0, 2, 4, 5, 8 };
+    static const uint8_t kShell[] = { 0, 2, 6 };
+    static const uint8_t kRootless[] = { 2, 4, 6, 8 };
 
     const uint8_t* src = nullptr;
     uint8_t n = 1;
@@ -323,11 +380,27 @@ uint8_t chordSteps(ChordType t, uint8_t* steps)
         case ChordType::dyad4: src = kDyad4; n = sizeof(kDyad4); break;
         case ChordType::dyad9: src = kDyad9; n = sizeof(kDyad9); break;
         case ChordType::dyad11: src = kDyad11; n = sizeof(kDyad11); break;
+        case ChordType::eleventh: src = kEleventh; n = sizeof(kEleventh); break;
+        case ChordType::thirteenth: src = kThirteenth; n = sizeof(kThirteenth); break;
+        case ChordType::sixNine: src = kSixNine; n = sizeof(kSixNine); break;
+        case ChordType::shell: src = kShell; n = sizeof(kShell); break;
+        case ChordType::rootless: src = kRootless; n = sizeof(kRootless); break;
+        case ChordType::altered: src = kSeventh; n = sizeof(kSeventh); break;
         default: break;
     }
     for (uint8_t i = 0; i < n; i++)
         steps[i] = src != nullptr ? src[i] : 0;
     return n;
+}
+
+uint8_t chordSemitones(ChordType t, uint8_t* semis)
+{
+    static const uint8_t kAltered[] = { 0, 4, 10, 15, 20 };
+    if (t != ChordType::altered)
+        return 0;
+    for (uint8_t i = 0; i < sizeof(kAltered); i++)
+        semis[i] = kAltered[i];
+    return sizeof(kAltered);
 }
 
 uint8_t entryCount(const Rhythm& r)
@@ -545,6 +618,7 @@ const char* noteModeName(NoteMode m)
         case NoteMode::scale5s: return "Scale in 5s";
         case NoteMode::arp4ths: return "Arp 4ths";
         case NoteMode::arp5ths: return "Arp 5ths";
+        case NoteMode::walkBass: return "Walking bass";
         default: return "?";
     }
 }
@@ -560,6 +634,7 @@ uint8_t laneValueCount(LaneKind k)
         case LaneKind::sample: return kSampleInstruments;
         case LaneKind::pulses: return kMaxSteps + 1;
         case LaneKind::grace: return static_cast<uint8_t>(Grace::count);
+        case LaneKind::transpose: return 7;
         default: return 0;
     }
 }
@@ -569,12 +644,13 @@ const char* laneValueName(LaneKind k, int8_t v)
     if (v < 0 || v >= laneValueCount(k))
         return "-";
     static const char* const modes[] = { "SEQ", "Rand", "Walk", "ScUp", "ScUD", "ArUp", "ArUD",
-                                         "Sc3s", "Sc4s", "Sc5s", "Ar4", "Ar5" };
+                                         "Sc3s", "Sc4s", "Sc5s", "Ar4", "Ar5", "WkBs" };
     static_assert(sizeof(modes) / sizeof(modes[0]) == static_cast<size_t>(NoteMode::count),
                   "a short name for every mode");
     static const char* const orders[] = { "Fwd", "Back", "Pong", "Rand" };
     static const char* const chords[] = { "One", "Triad", "7th", "9th", "Sus2", "Sus4",
-                                          "Power", "4ths", "Dy3", "Dy4", "Dy9", "Dy11" };
+                                          "Power", "4ths", "Dy3", "Dy4", "Dy9", "Dy11",
+                                          "11th", "13th", "6/9", "Shel", "Rtls", "Alt" };
     static_assert(sizeof(chords) / sizeof(chords[0]) == static_cast<size_t>(ChordType::count),
                   "a short name for every chord");
     static const char* const graces[] = { "Up1", "Dn1", "Lead", "Up2", "Dn2", "Up3", "Dn3", "Mord", "Turn", "Flam" };
@@ -606,6 +682,11 @@ const char* laneValueName(LaneKind k, int8_t v)
             return counts[v];
         }
         case LaneKind::grace: return graces[v];
+        case LaneKind::transpose:
+        {
+            static const char* const moves[] = { "-8va", "-5th", "-4th", "0", "+4th", "+5th", "+8va" };
+            return moves[v];
+        }
         default: return "-";
     }
 }
@@ -764,6 +845,12 @@ Expression Engine::clampExpression(const Expression& e) const
         x.output = ChannelOutput::midi;
     if (x.instrument >= kSampleInstruments)
         x.instrument = 0;
+    if (x.chordSpread >= kSpreadCount)
+        x.chordSpread = 0;
+    if (x.language >= Language::count)
+        x.language = Language::plain;
+    if (x.phrase >= kPhraseCount)
+        x.phrase = 0;
     x.shift.length = clampValue<uint8_t>(x.shift.length, 1, kShiftSteps);
     if (x.shift.advance >= ShiftAdvance::count)
         x.shift.advance = ShiftAdvance::perStep;
@@ -887,7 +974,7 @@ bool sameExpression(const Expression& a, const Expression& b)
            a.octave == b.octave && a.range == b.range && a.seqKeyMode == b.seqKeyMode &&
            a.transpose == b.transpose && a.chord == b.chord && a.chordChance == b.chordChance &&
            a.chordSpread == b.chordSpread && a.voiceLead == b.voiceLead && a.output == b.output &&
-           a.instrument == b.instrument;
+           a.instrument == b.instrument && a.language == b.language && a.phrase == b.phrase;
 }
 
 // Key settings change which notes are generated, so like rhythm they wait
@@ -937,6 +1024,9 @@ void Engine::resetChannelPosition(Channel& c)
     }
     c.stepDivision = c.active.division;
     c.leadCount = 0; // voice leading starts afresh
+    c.approach = -1;
+    c.walkNote = -1;
+    c.walkChord = 0xFFFFFFFF;
 }
 
 void Engine::closeNote(Channel& c)
@@ -1580,6 +1670,8 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
 {
     // Voiced by a progression: the line in its home key (voiceNotes finds
     // the chord's notes after).
+    if (c.active.mode == NoteMode::walkBass)
+        return walkBassNote(c, notes);
     const Key key = keyFor(c.expr, voicedFor(c) ? progHome : globalActive);
     uint8_t intervals[12];
     const uint8_t len = scaleIntervals(key, intervals);
@@ -1704,10 +1796,23 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
     }
 
     // A chord stacks scale steps on the chosen note; chord tones may reach
-    // above the range.
-    const uint8_t count = rollChord(c) ? chordSteps(c.expr.chord, steps) : 1;
-    if (count == 1)
-        steps[0] = 0;
+    // above the range. (Altered: semitones.)
+    uint8_t count = 1;
+    steps[0] = 0;
+    if (rollChord(c))
+    {
+        const ChordType t = heatedChord(c, c.expr.chord);
+        uint8_t semis[kMaxVoices];
+        const uint8_t chromatic = chordSemitones(t, semis);
+        if (chromatic > 0)
+        {
+            const int base = noteFor(played);
+            for (uint8_t k = 0; k < chromatic; k++)
+                notes[k] = static_cast<uint8_t>(clampValue<int>(base + semis[k], 0, 127));
+            return chromatic;
+        }
+        count = chordSteps(t, steps);
+    }
     for (uint8_t k = 0; k < count; k++)
         notes[k] = noteFor(played + steps[k]);
     return count;
@@ -1854,8 +1959,8 @@ bool Engine::voicedFor(const Channel& c) const
     if (!progressing || progVoicing == ProgVoicing::transpose)
         return false;
     const NoteMode m = c.active.mode;
-    if (m == NoteMode::arpUp || m == NoteMode::arpUpDown)
-        return false; // arps follow the chord
+    if (m == NoteMode::arpUp || m == NoteMode::arpUpDown || m == NoteMode::walkBass)
+        return false; // arps and a walking bass follow the chord
     return (m == NoteMode::seq ? c.expr.seqKeyMode : c.expr.keyMode) != KeyMode::own;
 }
 
@@ -1865,6 +1970,22 @@ namespace
 // for the scales named as sevenths (Dorian, Mixolydian, Lydian...).
 uint8_t chordTonesOf(const Key& k, uint8_t* pcs)
 {
+    // The jazz scales' chords: Altered (Super Locrian) a dominant with a #9,
+    // Diminished and Whole-tone their own 7ths.
+    const uint8_t* special = nullptr;
+    static const uint8_t kAltered[] = { 0, 4, 10, 3 }, kDim[] = { 0, 3, 6, 9 }, kWhole[] = { 0, 4, 8, 10 };
+    if (k.scale == 25)
+        special = kAltered;
+    else if (k.scale == 24)
+        special = kDim;
+    else if (k.scale == 23)
+        special = kWhole;
+    if (special != nullptr)
+    {
+        for (int i = 0; i < 4; i++)
+            pcs[i] = static_cast<uint8_t>((k.root + special[i]) % 12);
+        return 4;
+    }
     const uint16_t mask = scaleDef[k.scale <= MAX_SCALE ? k.scale : 0] | 1u;
     uint8_t scale[12];
     uint8_t n = 0;
@@ -1925,8 +2046,8 @@ int nearestChordTone(int note, const uint8_t* pcs, uint8_t count, const uint8_t*
 // Smooth) to its scale.
 void Engine::voiceNotes(const Channel& c, uint8_t* notes, uint8_t count) const
 {
-    const Key chord = c.active.mode == NoteMode::seq ? seqKeyFor(c.expr, c.active, globalActive)
-                                                     : keyFor(c.expr, globalActive);
+    const Key chord = harmonyKey(c, c.active.mode == NoteMode::seq ? seqKeyFor(c.expr, c.active, globalActive)
+                                                                   : keyFor(c.expr, globalActive));
     if (count == 1 && progVoicing == ProgVoicing::smooth)
     {
         notes[0] = static_cast<uint8_t>(clampValue<int>(snapToKey(notes[0], chord), 0, 127));
@@ -2022,11 +2143,231 @@ uint8_t Engine::nextSeqNotes(Channel& c, uint8_t* notes)
         return 1;
 
     const Key key = seqKeyFor(c.expr, r, globalActive);
+    const ChordType t = heatedChord(c, c.expr.chord);
+    const int base = notes[0];
     uint8_t steps[kMaxVoices];
-    const uint8_t tones = chordSteps(c.expr.chord, steps);
-    for (uint8_t k = 1; k < tones; k++)
-        notes[k] = static_cast<uint8_t>(clampValue<int>(stepUpInKey(notes[0], steps[k], key), 0, 127));
+    const uint8_t chromatic = chordSemitones(t, steps);
+    if (chromatic > 0)
+    {
+        for (uint8_t k = 0; k < chromatic; k++)
+            notes[k] = static_cast<uint8_t>(clampValue<int>(base + steps[k], 0, 127));
+        return chromatic;
+    }
+    const uint8_t tones = chordSteps(t, steps);
+    for (uint8_t k = 0; k < tones; k++)
+        notes[k] = static_cast<uint8_t>(clampValue<int>(stepUpInKey(base, steps[k], key), 0, 127));
     return tones;
+}
+
+int Engine::hotFor(const Channel& c) const
+{
+    const uint8_t self = static_cast<uint8_t>(1u << (&c - channels));
+    return heatHarmony && heatDir > 0 && (heatMask & self) ? getHeatLevel() : 0;
+}
+
+int Engine::coolFor(const Channel& c) const
+{
+    const uint8_t self = static_cast<uint8_t>(1u << (&c - channels));
+    return heatHarmony && heatDir < 0 && (heatMask & self) ? getHeatLevel() : 0;
+}
+
+ChordType Engine::heatedChord(const Channel& c, ChordType t) const
+{
+    const int hot = hotFor(c);
+    if (hot > 400)
+    {
+        const bool more = hot > 750;
+        switch (t)
+        {
+            case ChordType::triad: return more ? ChordType::ninth : ChordType::seventh;
+            case ChordType::seventh: return more ? ChordType::thirteenth : ChordType::ninth;
+            case ChordType::ninth: return more ? ChordType::thirteenth : t;
+            default: return t;
+        }
+    }
+    if (coolFor(c) > 500)
+        switch (t)
+        {
+            case ChordType::seventh:
+            case ChordType::ninth:
+            case ChordType::eleventh:
+            case ChordType::thirteenth:
+            case ChordType::sixNine:
+            case ChordType::altered: return ChordType::triad;
+            case ChordType::rootless: return ChordType::shell;
+            default: return t;
+        }
+    return t;
+}
+
+Key Engine::harmonyKey(const Channel& c, const Key& k) const
+{
+    // A dominant (Mixolydian, Altered, Phrygian dominant), hot: its tritone
+    // substitute, the dominant a tritone away (the same 3rd and 7th).
+    if (hotFor(c) <= 650 || (k.scale != 9 && k.scale != 25 && k.scale != 8))
+        return k;
+    Key sub = k;
+    sub.root = static_cast<uint8_t>((k.root + 6) % 12);
+    sub.scale = 9;
+    return sub;
+}
+
+uint32_t Engine::untilChordChange(const Channel& c) const
+{
+    const uint32_t t = launchCounter;
+    const uint32_t beat = kMicroStepsPerStep * 4;
+    uint32_t until;
+    if (progressing)
+        until = beat - t % beat + (progBeatsLeft > 1 ? progBeatsLeft - 1u : 0u) * beat;
+    else
+        until = kMicroStepsPerBar - t % kMicroStepsPerBar; // the key's chord, a bar at a time
+    return until + c.microStepInStep;
+}
+
+Key Engine::nextChordKey(const Channel& c) const
+{
+    if (progressing && progression.count > 0)
+    {
+        const ProgSlot& s = progression.slot[(progSlot + 1) % progression.count];
+        Key k = globalActive;
+        k.root = static_cast<uint8_t>((progHome.root + s.root) % 12);
+        k.scale = s.scale <= MAX_SCALE ? s.scale : 2;
+        return harmonyKey(c, keyFor(c.expr, k));
+    }
+    return harmonyKey(c, keyFor(c.expr, globalActive));
+}
+
+uint8_t Engine::walkBassNote(Channel& c, uint8_t* notes)
+{
+    const Key key = harmonyKey(c, keyFor(c.expr, globalActive));
+    const Key next = nextChordKey(c);
+    const int low = clampValue<int>(12 * c.expr.octave + c.expr.transpose, 0, 115);
+    const int high = clampValue<int>(low + 12 * rangeFor(c), low + 12, 127);
+    auto fold = [&](int n) {
+        while (n < low)
+            n += 12;
+        while (n > high)
+            n -= 12;
+        return n;
+    };
+    auto rnd = [&](uint8_t n) { return out.randomBelow ? static_cast<int>(out.randomBelow(n)) : 0; };
+    const int prev = c.walkNote >= 0 ? c.walkNote : fold(low + key.root);
+    const uint32_t bars4 = kMicroStepsPerBar * 4;
+    const uint32_t stepStart = (launchCounter + bars4 - c.microStepInStep) % bars4;
+    const uint32_t stepLen = divisionToMicroSteps(c.stepDivision);
+    const bool onBeat = stepStart % (kMicroStepsPerStep * 4) == 0;
+    const uint32_t chord = progressing ? progChanges : (playTime - c.microStepInStep) / kMicroStepsPerBar;
+    const int hot = hotFor(c);
+    int n;
+    if (chord != c.walkChord)
+    {
+        // A new chord: its root.
+        c.walkChord = chord;
+        n = fold(nearestOf(key.root, prev));
+    }
+    else
+    {
+        const int target = fold(nearestOf(next.root, prev));
+        if (untilChordChange(c) <= stepLen)
+        {
+            // The step into the next chord: a semitone away (mostly; always,
+            // hot), or its fifth.
+            if (rnd(100) < 70 + 30 * hot / 1000)
+                n = target + (prev > target ? 1 : -1);
+            else
+                n = nearestOf((next.root + 7) % 12, target);
+            if (n == prev) // already there: from the other side
+                n = target + (prev > target ? -1 : 1);
+        }
+        else
+        {
+            // Toward the next root by a scale step (by a semitone, more as
+            // Heat builds), a chord tone on the beat.
+            int dir = target > prev ? 1 : (target < prev ? -1 : (rnd(2) ? 1 : -1));
+            if (prev + dir > high || prev + dir < low)
+                dir = -dir;
+            if (hot > 0 && rnd(100) < hot / 20)
+                n = prev + dir;
+            else
+            {
+                n = prev;
+                do
+                    n += dir;
+                while (n > 0 && n < 127 && n != prev + 12 * dir && !noteInScale(n, key));
+            }
+            if (onBeat)
+            {
+                uint8_t pcs[4];
+                const uint8_t tones = chordTonesOf(key, pcs);
+                if (!isChordTone(n, pcs, tones))
+                {
+                    const int m = nearestChordTone(n, pcs, tones, nullptr, 0);
+                    if (m != prev)
+                        n = m;
+                }
+            }
+        }
+        n = fold(n);
+    }
+    c.walkNote = static_cast<int16_t>(n);
+    notes[0] = static_cast<uint8_t>(clampValue<int>(n, 0, 127));
+    return 1;
+}
+
+void Engine::applyLanguage(Channel& c, uint8_t* notes, uint8_t count)
+{
+    (void)count;
+    Language lang = c.expr.language;
+    const int hot = hotFor(c);
+    if (hot > 650)
+        lang = Language::bebop;
+    else if (hot > 300 && lang == Language::plain)
+        lang = Language::guide;
+    if (coolFor(c) > 500)
+        lang = Language::guide;
+    const int16_t approach = c.approach;
+    c.approach = -1;
+    if (lang == Language::plain)
+        return;
+    const uint32_t bars4 = kMicroStepsPerBar * 4;
+    const uint32_t beat = kMicroStepsPerStep * 4;
+    const uint32_t stepStart = (launchCounter + bars4 - c.microStepInStep) % bars4;
+    const uint32_t stepLen = divisionToMicroSteps(c.stepDivision);
+    const bool onBeat = stepStart % beat == 0;
+    const bool beforeBeat = !onBeat && (stepStart + stepLen) % beat == 0;
+    const Key chord = harmonyKey(c, c.active.mode == NoteMode::seq ? seqKeyFor(c.expr, c.active, globalActive)
+                                                                   : keyFor(c.expr, globalActive));
+    uint8_t pcs[4];
+    const uint8_t tones = chordTonesOf(chord, pcs);
+    if (onBeat)
+    {
+        if (lang == Language::bebop && approach >= 0)
+            notes[0] = static_cast<uint8_t>(approach); // where the last note led
+        else if (lang == Language::guide && tones >= 3)
+        {
+            const uint8_t guide[2] = { pcs[1], tones >= 4 ? pcs[3] : pcs[0] }; // the 3rd and 7th
+            notes[0] = static_cast<uint8_t>(nearestChordTone(notes[0], guide, 2, nullptr, 0));
+        }
+        else
+            notes[0] = static_cast<uint8_t>(nearestChordTone(notes[0], pcs, tones, nullptr, 0));
+        return;
+    }
+    if (lang == Language::bebop && beforeBeat)
+    {
+        // A semitone off the chord tone nearest, leading into it on the beat
+        // (from the side the line comes from, mostly).
+        const int target = nearestChordTone(notes[0], pcs, tones, nullptr, 0);
+        const int last = c.lastCount > 0 ? c.lastNotes[0] : target;
+        bool above = last > target;
+        if (out.randomBelow && out.randomBelow(3) == 0)
+            above = !above;
+        const int n = target + (above ? 1 : -1);
+        if (n >= 0 && n <= 127)
+        {
+            notes[0] = static_cast<uint8_t>(n);
+            c.approach = static_cast<int16_t>(target);
+        }
+    }
 }
 
 uint8_t Engine::nextNotes(Channel& c, uint8_t* notes)
@@ -2180,6 +2521,14 @@ void Engine::triggerStep(Channel& c)
             playGhost(c);
         return;
     }
+    // Phrasing: a rest bar breathes (the line waits, then picks up).
+    if (c.expr.phrase > 0)
+    {
+        const uint32_t bar = (playTime - c.microStepInStep) / kMicroStepsPerBar;
+        const uint8_t play = phrasePlayBars(c.expr.phrase);
+        if (bar % (play + phraseRestBars(c.expr.phrase)) >= play)
+            return;
+    }
 
     // This step's mode, order and chord from the lanes, for this note only:
     // the channel's own settings come back when the step is done.
@@ -2255,6 +2604,8 @@ void Engine::triggerStep(Channel& c)
     uint8_t count = nextNotes(c, notes);
     if (voicedFor(c))
         voiceNotes(c, notes, count);
+    if (count == 1 && c.active.mode != NoteMode::walkBass)
+        applyLanguage(c, notes, count);
     if (chordForced >= 0 && chordInversion != 0 && count > 1)
         invertChord(notes, count, chordInversion);
     {
@@ -2330,6 +2681,19 @@ void Engine::triggerStep(Channel& c)
     if (pitch != 0)
         for (uint8_t i = 0; i < count; i++)
             notes[i] = static_cast<uint8_t>(clampValue<int>(notes[i] + pitch, 0, 127));
+    {
+        const int moved = laneTransposeSemitones(laneValue[static_cast<int>(LaneKind::transpose)]);
+        if (moved != 0 && !(progressing && progMutesLanes))
+            for (uint8_t i = 0; i < count; i++)
+            {
+                int n = notes[i] + moved;
+                while (n > 127)
+                    n -= 12;
+                while (n < 0)
+                    n += 12;
+                notes[i] = static_cast<uint8_t>(n);
+            }
+    }
 
     if (chance < 100)
     {
@@ -3058,7 +3422,7 @@ void Engine::tickChannel(Channel& c, bool launchPoint)
 namespace
 {
 constexpr uint8_t kMin = 1, kMaj = 2, kDor = 3, kLyd = 4, kLoc = 6, kPhr = 7, kPhrDom = 8, kMix = 9, kMelMin = 10,
-                  kHarmMin = 11;
+                  kHarmMin = 11, kDim = 24, kAlt = 25;
 struct PresetDef
 {
     const char* name;
@@ -3106,6 +3470,85 @@ const PresetDef kPresets[] = {
     { "Minor 3rds", 4, { { 0, kMaj, 4 }, { 3, kMaj, 4 }, { 6, kMaj, 4 }, { 9, kMaj, 4 } } },
     // Minor with its melodic colour, then the dominant.
     { "i-iv-V minor", 3, { { 0, kMelMin, 4 }, { 5, kDor, 2 }, { 7, kPhrDom, 2 } } },
+    // Jazz. Dominants are Mixolydian (Altered on the way to a minor), minor
+    // sevenths Dorian, a ii-V's half-diminished ii Locrian.
+    { "Blues",
+      9,
+      { { 0, kMix, 4 },
+        { 5, kMix, 4 },
+        { 0, kMix, 8 },
+        { 5, kMix, 8 },
+        { 0, kMix, 8 },
+        { 7, kMix, 4 },
+        { 5, kMix, 4 },
+        { 0, kMix, 4 },
+        { 7, kMix, 4 } } },
+    { "Jazz blues",
+      15,
+      { { 0, kMix, 4 },
+        { 5, kMix, 4 },
+        { 0, kMix, 4 },
+        { 7, kDor, 2 },
+        { 0, kMix, 2 },
+        { 5, kMix, 4 },
+        { 6, kDim, 4 },
+        { 0, kMix, 4 },
+        { 9, kAlt, 4 },
+        { 2, kDor, 4 },
+        { 7, kMix, 4 },
+        { 0, kMix, 2 },
+        { 9, kAlt, 2 },
+        { 2, kDor, 2 },
+        { 7, kMix, 2 } } },
+    { "Minor blues", 6, { { 0, kDor, 16 }, { 5, kDor, 8 }, { 0, kDor, 8 }, { 8, kMix, 4 }, { 7, kAlt, 4 }, { 0, kDor, 8 } } },
+    { "ii-V-i minor", 3, { { 2, kLoc, 2 }, { 7, kAlt, 2 }, { 0, kMelMin, 4 } } },
+    { "Tritone ii-V", 3, { { 2, kDor, 2 }, { 1, kMix, 2 }, { 0, kMaj, 4 } } },
+    // Rhythm changes: the A section, and the bridge's dominants round the
+    // circle.
+    { "Rhythm A",
+      15,
+      { { 0, kMaj, 2 },
+        { 9, kMin, 2 },
+        { 2, kDor, 2 },
+        { 7, kMix, 2 },
+        { 0, kMaj, 2 },
+        { 9, kMin, 2 },
+        { 2, kDor, 2 },
+        { 7, kMix, 2 },
+        { 0, kMaj, 2 },
+        { 0, kMix, 2 },
+        { 5, kMaj, 2 },
+        { 5, kMelMin, 2 },
+        { 0, kMaj, 2 },
+        { 7, kMix, 2 },
+        { 0, kMaj, 4 } } },
+    { "Rhythm bridge", 4, { { 4, kMix, 8 }, { 9, kMix, 8 }, { 2, kMix, 8 }, { 7, kMix, 8 } } },
+    // A 32-bar AABA song form: ii V I in each A, the bridge to IV and back.
+    { "AABA form",
+      13,
+      { { 2, kDor, 8 },
+        { 7, kMix, 8 },
+        { 0, kMaj, 16 },
+        { 2, kDor, 8 },
+        { 7, kMix, 8 },
+        { 0, kMaj, 16 },
+        { 5, kLyd, 8 },
+        { 5, kMelMin, 8 },
+        { 4, kPhr, 8 },
+        { 9, kMix, 8 },
+        { 2, kDor, 8 },
+        { 7, kMix, 8 },
+        { 0, kMaj, 16 } } },
+    // Round the fifths, as the standards do: ii V I IV, vii V of vi, vi.
+    { "Fifths cycle",
+      7,
+      { { 2, kDor, 4 }, { 7, kMix, 4 }, { 0, kMaj, 4 }, { 5, kLyd, 4 }, { 11, kLoc, 4 }, { 4, kAlt, 4 }, { 9, kMin, 8 } } },
+    // Coltrane's major-third cycle, each key through its dominant.
+    { "Major 3rds cycle",
+      7,
+      { { 0, kMaj, 2 }, { 3, kMix, 2 }, { 8, kMaj, 2 }, { 11, kMix, 2 }, { 4, kMaj, 2 }, { 7, kMix, 2 }, { 0, kMaj, 4 } } },
+    // A long Dorian vamp, up a half step and back (modal jazz).
+    { "Modal vamp", 3, { { 0, kDor, 64 }, { 1, kDor, 32 }, { 0, kDor, 32 } } },
 };
 constexpr uint8_t kPresetCount = sizeof(kPresets) / sizeof(kPresets[0]);
 
@@ -3308,6 +3751,7 @@ void Engine::applyProgSlotLocked()
     globalActive = k;
     globalDirty = false;
     progBeatsLeft = s.beats < 1 ? 1 : s.beats;
+    progChanges++;
     // A key change's last chord: the new key, to stay.
     if (progression.once && progSlot + 1 >= progression.count)
     {

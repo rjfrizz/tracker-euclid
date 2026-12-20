@@ -81,6 +81,10 @@ enum class NoteMode : uint8_t
     scale5s,    // in 5s
     arp4ths,    // the scale in 4ths across the range: C F B E...
     arp5ths,    // in 5ths: C G D A...
+    // A walking bass: the chord's root on its first pulse, scale steps (chord
+    // tones on the beat) toward the next chord's root, and a chromatic (or a
+    // fifth's) approach into it on the step before it changes.
+    walkBass,
     count
 };
 // Whether a mode is one of the scale patterns (in 3s-5s, 4ths, 5ths).
@@ -105,6 +109,14 @@ enum class ChordType : uint8_t
     dyad4,  // 1 4
     dyad9,  // 1 9
     dyad11, // 1 11
+    // Jazz: extended chords, and voicings of the 7th chord (added after the
+    // others so saved sets keep their chords).
+    eleventh,   // 1 3 5 7 9 11
+    thirteenth, // 1 3 5 7 9 13
+    sixNine,    // 1 3 5 6 9
+    shell,      // 1 3 7
+    rootless,   // 3 5 7 9 (the note played is the root left out)
+    altered,    // 1 3 b7 #9 b13, in semitones whatever the scale
     count
 };
 
@@ -112,8 +124,13 @@ const char* chordTypeName(ChordType t);
 // Spread: a chord's notes moved apart by octaves, the lowest down and the
 // highest up the most (outer notes `spread` octaves, inner ones less, a
 // middle one staying), so the harmony stays and the voicing opens.
+// Past Widest, jazz voicings: Drop 2 (the second voice from the top an
+// octave down) and Drop 2+4 (the fourth too).
 constexpr uint8_t kMaxSpread = 3;
-const char* chordSpreadName(uint8_t spread); // Close, Open, Wide, Widest
+constexpr uint8_t kSpreadDrop2 = 4;
+constexpr uint8_t kSpreadDrop24 = 5;
+constexpr uint8_t kSpreadCount = 6;
+const char* chordSpreadName(uint8_t spread); // Close, Open, Wide, Widest, Drop 2, Drop 2+4
 void spreadChord(uint8_t* notes, uint8_t count, uint8_t spread);
 // Voice leading: a chord's notes moved, each by octaves, to the voicing
 // nearest the last chord's (`from`): the lowest note stays where it is (the
@@ -122,8 +139,31 @@ void spreadChord(uint8_t* notes, uint8_t count, uint8_t spread);
 // voices to these, one each, when they have as many). Kept within a fifth of
 // where they were given, so the chords don't creep up or down.
 void voiceLeadChord(const uint8_t* from, uint8_t fromCount, uint8_t* notes, uint8_t count);
-// Scale steps above the note for each tone, the first always 0.
+// Scale steps above the note for each tone (the first 0 but for Rootless;
+// Altered gives a 7th's, for arps).
 uint8_t chordSteps(ChordType t, uint8_t* steps);
+// A chord built in semitones rather than scale steps (Altered): its
+// semitones above the note, how many; 0 for the others.
+uint8_t chordSemitones(ChordType t, uint8_t* semis);
+
+// A channel's melodic language, on its single notes (not a walking bass).
+// Guide tones: the 3rd or 7th of the chord on each beat. Bebop: a chord
+// tone on each beat, and the step before a beat a chromatic note leading
+// into it (above or below). Stored in set files, so only add at the end.
+enum class Language : uint8_t
+{
+    plain = 0,
+    guide,
+    bebop,
+    count
+};
+const char* languageName(Language l);
+// Phrasing: the channel plays so many bars, then rests so many (its line
+// picking up where it left off), counted from Play. 0 is off.
+constexpr uint8_t kPhraseCount = 8;
+const char* phraseName(uint8_t phrase); // Off, 1+1, 2+1, 2+2, 3+1, 4+2, 4+4, 6+2
+uint8_t phrasePlayBars(uint8_t phrase);
+uint8_t phraseRestBars(uint8_t phrase);
 
 // Which key a channel follows.
 //   Generated modes: follow = the global key, offset = the global scale with
@@ -355,8 +395,15 @@ enum class LaneKind : uint8_t
     sample,
     pulses,
     grace,
+    // Transposition over the notes: down an octave, a 5th, a 4th, none, up
+    // a 4th, a 5th, an octave (laneTransposeSemitones), low to high.
+    transpose,
     count
 };
+constexpr int8_t laneTransposeSemitones(int8_t v)
+{
+    return v == 0 ? -12 : v == 1 ? -7 : v == 2 ? -5 : v == 4 ? 5 : v == 5 ? 7 : v == 6 ? 12 : 0;
+}
 constexpr int kLaneKinds = static_cast<int>(LaneKind::count);
 constexpr int8_t kLaneNone = -1;
 
@@ -437,7 +484,7 @@ struct Expression
     // triad) and ignore chordChance.
     ChordType chord = ChordType::single;
     uint8_t chordChance = 100; // percent of pulses that play the chord
-    uint8_t chordSpread = 0;   // 0 close .. kMaxSpread: its notes apart by octaves
+    uint8_t chordSpread = 0;   // 0 close .. kMaxSpread: its notes apart by octaves; then the drops
     bool voiceLead = false;    // each chord voiced nearest the last (voiceLeadChord)
     uint8_t role = 0;          // ChannelRole: what the channel is for (a label: never staged)
 
@@ -456,6 +503,9 @@ struct Expression
     // track plays one note at a time, so a chord plays its first note.
     ChannelOutput output = ChannelOutput::midi;
     uint8_t instrument = 0; // 0-based sample instrument
+
+    Language language = Language::plain;
+    uint8_t phrase = 0; // 0 off, else play/rest bars (phraseName)
 
     Mod mod[kModsPerChannel];
     Shift shift;
@@ -677,7 +727,10 @@ class Engine
     void setChordInversion(int8_t n) { chordInversion = n < -kMaxInversion ? -kMaxInversion : (n > kMaxInversion ? kMaxInversion : n); }
     int8_t getChordInversion() const { return chordInversion; }
     // The Perform page's chord spread, over the channels' (-1: theirs).
-    void setChordSpreadOverride(int8_t s) { chordSpreadOverride = s < -1 ? -1 : (s > kMaxSpread ? kMaxSpread : s); }
+    void setChordSpreadOverride(int8_t s)
+    {
+        chordSpreadOverride = s < -1 ? -1 : (s >= kSpreadCount ? static_cast<int8_t>(kSpreadCount - 1) : s);
+    }
     int8_t getChordSpreadOverride() const { return chordSpreadOverride; }
     static constexpr int8_t kMaxInversion = 8;
     // The Perform page's Pulses: this many more pulses on every channel (up
@@ -705,6 +758,14 @@ class Engine
     void setHeatBeats(uint8_t beats) { heatBeats = beats < 1 ? 1 : (beats > 64 ? 64 : beats); }
     uint8_t getHeatBeats() const { return heatBeats; }
     int getHeatLevel() const; // 0..1000: how far it has built
+    // Heat's harmony (on by default): as Heat builds, chords extend (triads
+    // to 7ths, 7ths to 9ths, then 13ths), single notes take guide tones then
+    // bebop's chromatic approaches, a walking bass walks chromatically, and
+    // past two thirds the dominants (Mixolydian, Altered, Phrygian dominant)
+    // get their tritone substitute. Cool plays plainer: triads, guide tones.
+    // Off: Heat only moves velocity, length, density and range.
+    void setHeatHarmony(bool on) { heatHarmony = on; }
+    bool getHeatHarmony() const { return heatHarmony; }
     // Freeze's octaves on top: while frozen, each held MIDI note also an
     // octave (1) or two (2) up, softer (not on a note already sounding).
     void setFreezeOctaves(uint8_t n);
@@ -935,7 +996,10 @@ class Engine
         uint8_t shiftIndex = 0;    // the Shift step in use (per cycle: all cycle long)
         uint32_t laneCounter[kLaneKinds] = {};
         uint8_t laneIndex[kLaneKinds] = {};
-        int8_t lanePlayed[kLaneKinds] = { -1, -1, -1, -1, -1, -1, -1 };
+        int8_t lanePlayed[kLaneKinds] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+        int16_t approach = -1;          // Bebop: the chord tone the last note led into
+        int16_t walkNote = -1;          // a walking bass's last note
+        uint32_t walkChord = 0xFFFFFFFF; // the chord it last started
         int8_t cyclePulses = -1; // this cycle's pulses (a pulses lane), -1 = the rhythm's
         int8_t overrideSeen = -1; // the mode override it last played in
         int16_t seedNote = -1;    // a generated mode starts nearest this, once
@@ -1121,6 +1185,16 @@ class Engine
     volatile uint8_t rangeLift = 0;
     volatile int8_t heatDir = 0;
     volatile uint8_t heatMask = 0xFF;
+    volatile bool heatHarmony = true;
+    uint32_t progChanges = 0; // chords a progression has started
+    int hotFor(const Channel& c) const;  // Heat's harmony on this channel: 0..1000
+    int coolFor(const Channel& c) const; // Cool's
+    ChordType heatedChord(const Channel& c, ChordType t) const;
+    Key harmonyKey(const Channel& c, const Key& k) const; // a tritone sub, hot
+    uint32_t untilChordChange(const Channel& c) const;    // from the step's start
+    Key nextChordKey(const Channel& c) const;
+    uint8_t walkBassNote(Channel& c, uint8_t* notes);
+    void applyLanguage(Channel& c, uint8_t* notes, uint8_t count);
     uint8_t heatBeats = 16;
     uint32_t heatTicks = 0;
     uint8_t rangeFor(const Channel& c) const; // the channel's range, the Perform page's lift and heat in it

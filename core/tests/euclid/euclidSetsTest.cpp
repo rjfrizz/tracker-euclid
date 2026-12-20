@@ -551,7 +551,7 @@ static void testRoundTrip()
     fill(a);
     uint8_t buf[kSetFileSize];
     CHECK(serializeSet(a, 3, buf, sizeof(buf)) == kSetFileSize);
-    CHECK(kSetFileSize == 3332);
+    CHECK(kSetFileSize == 3676);
     CHECK(kSetV12FileSize == 3052);
     CHECK(kSetV11FileSize == 2980);
     CHECK(kSetV10FileSize == 2420);
