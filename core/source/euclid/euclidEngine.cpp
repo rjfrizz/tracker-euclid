@@ -2852,6 +2852,23 @@ void Engine::updateMods(Channel& c)
     }
 }
 
+int16_t Engine::getModOutput(int ch, int k) const
+{
+    if (!validChannel(ch) || k < 0 || k >= kModsPerChannel)
+        return 0;
+    const Channel& c = channels[ch];
+    const int a = c.modEffectiveAmount[k] * onsetLevel(c, k) / 1000;
+    return static_cast<int16_t>(clampValue<int>(a * c.modState[k].value / 100, -1000, 1000));
+}
+
+const Mod& Engine::getLiveMod(int ch, int k) const
+{
+    static const Mod none;
+    if (!validChannel(ch) || k < 0 || k >= kModsPerChannel)
+        return none;
+    return channels[ch].expr.mod[k];
+}
+
 int16_t Engine::getModValue(int ch, int k) const
 {
     if (!validChannel(ch) || k < 0 || k >= kModsPerChannel)

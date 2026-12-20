@@ -877,6 +877,12 @@ class Engine
     // A modulator's value right now (-1000..1000; Euclidean shapes 0..1000)
     // and where its rhythm is, for the screen.
     int16_t getModValue(int ch, int mod) const;
+    // What a modulator puts out now, -1000..1000: its value by its amount
+    // (after other modulators' depth) and its delay and fade. For a host
+    // applying CC modulators itself, at its own rate.
+    int16_t getModOutput(int ch, int mod) const;
+    // The modulator as playing (not as staged).
+    const Mod& getLiveMod(int ch, int mod) const;
     uint8_t getModStep(int ch, int mod) const;
     uint8_t getModRotation(int ch, int mod) const; // including auto-rotation
     // The Shift step the channel last played (for the screen), or -1.
