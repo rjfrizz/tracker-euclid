@@ -740,6 +740,21 @@ class Engine
     // The Pulses tool's Range: the same channels' range this many octaves
     // wider (0-3; up to 4 octaves in all), from their next note.
     void setRangeLift(uint8_t octaves) { rangeLift = octaves > 3 ? 3 : octaves; }
+    // Speed, for now (a performance key held): the channels in `mask` step
+    // faster or slower than their division (kSpeed*), from their next step;
+    // kSpeedOff puts them back, in step with the bar as if they'd never
+    // changed.
+    static constexpr int8_t kSpeedOff = 0, kSpeedDouble = 1, kSpeedHalf = 2, kSpeedQuadruple = 3, kSpeedTriplets = 4;
+    void setSpeedOverride(int8_t speed, uint8_t mask);
+    int8_t getSpeedOverride() const { return speedOverride; }
+    // Transposition, for now: the channels in `mask` this many semitones
+    // up (or down), from their next pulse; 0 for none.
+    void setTransposeOverride(int8_t semitones, uint8_t mask)
+    {
+        transposeMask = mask;
+        transposeOverride = semitones < -24 ? -24 : (semitones > 24 ? 24 : semitones);
+    }
+    int8_t getTransposeOverride() const { return transposeOverride; }
     uint8_t getRangeLift() const { return rangeLift; }
     // The Perform page's Heat: the channels in heatMask build, over
     // heatBeats beats of the clock, toward hot (dir 1: louder, shorter,
@@ -1186,6 +1201,11 @@ class Engine
     volatile int8_t heatDir = 0;
     volatile uint8_t heatMask = 0xFF;
     volatile bool heatHarmony = true;
+    volatile int8_t speedOverride = 0;
+    volatile uint8_t speedMask = 0xFF;
+    volatile int8_t transposeOverride = 0;
+    volatile uint8_t transposeMask = 0xFF;
+    uint16_t stepLength(const Channel& c) const; // its division's, at the speed override
     uint32_t progChanges = 0; // chords a progression has started
     int hotFor(const Channel& c) const;  // Heat's harmony on this channel: 0..1000
     int coolFor(const Channel& c) const; // Cool's

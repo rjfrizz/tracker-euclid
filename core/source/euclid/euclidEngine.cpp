@@ -1261,7 +1261,7 @@ void Engine::setSounding(Channel& c, const uint8_t* notes, uint8_t count)
         c.openNotes[j] = c.openNotes[--c.openCount];
     }
     if (c.gateRemaining == 0 && c.openCount > 0)
-        c.gateRemaining = static_cast<uint16_t>(divisionToMicroSteps(c.stepDivision));
+        c.gateRemaining = static_cast<uint16_t>(stepLength(c));
 }
 
 // One step of the way, amount 0 (a) .. 1000 (b).
@@ -1878,7 +1878,7 @@ void Engine::playGhost(Channel& c)
     if (!c.expr.enabled || c.expr.muted || !outputEnabled || c.lastCount == 0 || c.openCount > 0)
         return;
     const uint8_t velocity = static_cast<uint8_t>(c.expr.velocity * 22 / 100 > 0 ? c.expr.velocity * 22 / 100 : 1);
-    const uint16_t length = divisionToMicroSteps(c.stepDivision) / 4;
+    const uint16_t length = stepLength(c) / 4;
     c.openMidiChannel = c.expr.midiChannel;
     c.openSampler = c.expr.output == ChannelOutput::sampler;
     if (c.openSampler)
@@ -2159,6 +2159,47 @@ uint8_t Engine::nextSeqNotes(Channel& c, uint8_t* notes)
     return tones;
 }
 
+uint16_t Engine::stepLength(const Channel& c) const
+{
+    const uint32_t len = divisionToMicroSteps(c.stepDivision);
+    const uint8_t self = static_cast<uint8_t>(1u << (&c - channels));
+    uint32_t n = len;
+    if (speedOverride != kSpeedOff && (speedMask & self))
+        switch (speedOverride)
+        {
+            case kSpeedDouble: n = len / 2; break;
+            case kSpeedHalf: n = len * 2; break;
+            case kSpeedQuadruple: n = len / 4; break;
+            case kSpeedTriplets: n = len * 2 / 3; break;
+            default: break;
+        }
+    return static_cast<uint16_t>(n < 1 ? 1 : (n > 0xFFFF ? 0xFFFF : n));
+}
+
+void Engine::setSpeedOverride(int8_t speed, uint8_t mask)
+{
+    if (speed < kSpeedOff || speed > kSpeedTriplets)
+        speed = kSpeedOff;
+    lock();
+    const bool ending = speed == kSpeedOff && speedOverride != kSpeedOff;
+    const uint8_t was = speedMask;
+    speedOverride = speed;
+    speedMask = mask;
+    if (ending)
+        // Back in step with the bar: where each would be had it kept its own
+        // speed all along.
+        for (int i = 0; i < kChannels; i++)
+        {
+            Channel& c = channels[i];
+            if (!((was >> i) & 1) || c.active.steps == 0)
+                continue;
+            const uint32_t len = divisionToMicroSteps(c.stepDivision);
+            c.step = static_cast<uint8_t>((playTime / len) % c.active.steps);
+            c.microStepInStep = static_cast<uint16_t>(playTime % len);
+        }
+    unlock();
+}
+
 int Engine::hotFor(const Channel& c) const
 {
     const uint8_t self = static_cast<uint8_t>(1u << (&c - channels));
@@ -2254,7 +2295,7 @@ uint8_t Engine::walkBassNote(Channel& c, uint8_t* notes)
     const int prev = c.walkNote >= 0 ? c.walkNote : fold(low + key.root);
     const uint32_t bars4 = kMicroStepsPerBar * 4;
     const uint32_t stepStart = (launchCounter + bars4 - c.microStepInStep) % bars4;
-    const uint32_t stepLen = divisionToMicroSteps(c.stepDivision);
+    const uint32_t stepLen = stepLength(c);
     const bool onBeat = stepStart % (kMicroStepsPerStep * 4) == 0;
     const uint32_t chord = progressing ? progChanges : (playTime - c.microStepInStep) / kMicroStepsPerBar;
     const int hot = hotFor(c);
@@ -2332,7 +2373,7 @@ void Engine::applyLanguage(Channel& c, uint8_t* notes, uint8_t count)
     const uint32_t bars4 = kMicroStepsPerBar * 4;
     const uint32_t beat = kMicroStepsPerStep * 4;
     const uint32_t stepStart = (launchCounter + bars4 - c.microStepInStep) % bars4;
-    const uint32_t stepLen = divisionToMicroSteps(c.stepDivision);
+    const uint32_t stepLen = stepLength(c);
     const bool onBeat = stepStart % beat == 0;
     const bool beforeBeat = !onBeat && (stepStart + stepLen) % beat == 0;
     const Key chord = harmonyKey(c, c.active.mode == NoteMode::seq ? seqKeyFor(c.expr, c.active, globalActive)
@@ -2610,7 +2651,10 @@ void Engine::triggerStep(Channel& c)
         invertChord(notes, count, chordInversion);
     {
         const int8_t over = chordSpreadOverride;
-        const uint8_t spread = chordForced >= 0 && over >= 0 ? static_cast<uint8_t>(over) : c.expr.chordSpread;
+        // The Perform page's spread: over the chords forced, and (the Pocket's
+        // Spread key) over every chord in the chord mask.
+        const bool spreadForced = over >= 0 && (chordForced >= 0 || ((chordMask & self) && !ownKey));
+        const uint8_t spread = spreadForced ? static_cast<uint8_t>(over) : c.expr.chordSpread;
         if (spread > 0 && count > 1)
             spreadChord(notes, count, spread);
     }
@@ -2682,8 +2726,12 @@ void Engine::triggerStep(Channel& c)
         for (uint8_t i = 0; i < count; i++)
             notes[i] = static_cast<uint8_t>(clampValue<int>(notes[i] + pitch, 0, 127));
     {
-        const int moved = laneTransposeSemitones(laneValue[static_cast<int>(LaneKind::transpose)]);
-        if (moved != 0 && !(progressing && progMutesLanes))
+        int moved = laneTransposeSemitones(laneValue[static_cast<int>(LaneKind::transpose)]);
+        if (moved != 0 && progressing && progMutesLanes)
+            moved = 0;
+        if (transposeOverride != 0 && (transposeMask & self))
+            moved += transposeOverride;
+        if (moved != 0)
             for (uint8_t i = 0; i < count; i++)
             {
                 int n = notes[i] + moved;
@@ -2702,8 +2750,8 @@ void Engine::triggerStep(Channel& c)
             return;
     }
 
-    uint16_t stepLength = divisionToMicroSteps(c.stepDivision);
-    uint32_t gateLong = (static_cast<uint32_t>(stepLength) * gatePercent) / 100;
+    uint16_t stepLen = stepLength(c);
+    uint32_t gateLong = (static_cast<uint32_t>(stepLen) * gatePercent) / 100;
     uint16_t gate = legato ? kGateHold : static_cast<uint16_t>(gateLong < kGateHold ? gateLong : kGateHold - 1);
     if (gate < 1)
         gate = 1;
@@ -2847,7 +2895,7 @@ void Engine::startGraces(Channel& c, Grace g, const Channel::Strike& s)
         c.graceNotes[i] = static_cast<uint8_t>(clampValue<int>(note, 0, 127));
     }
     // At most half the step, so the note still lands in it.
-    const uint16_t room = divisionToMicroSteps(c.stepDivision) / 2 / n;
+    const uint16_t room = stepLength(c) / 2 / n;
     c.graceLength = static_cast<uint8_t>(room < kGraceMicroSteps ? (room > 0 ? room : 1) : kGraceMicroSteps);
     c.graceVelocity = static_cast<uint8_t>(s.velocity * 3 / 4 > 0 ? s.velocity * 3 / 4 : 1);
     c.graceCount = n;
@@ -3391,7 +3439,7 @@ void Engine::tickChannel(Channel& c, bool launchPoint)
     // The step plays on its first micro-step, or later: swing (every second
     // step, up to half a step) and lay back.
     {
-        const uint16_t len = divisionToMicroSteps(c.stepDivision);
+        const uint16_t len = stepLength(c);
         uint16_t at = static_cast<uint16_t>(c.expr.layBack);
         if (c.expr.swing && (c.step & 1))
             at = static_cast<uint16_t>(at + len * c.expr.swing / 14);
@@ -3407,7 +3455,7 @@ void Engine::tickChannel(Channel& c, bool launchPoint)
     }
 
     c.microStepInStep++;
-    if (c.microStepInStep >= divisionToMicroSteps(c.stepDivision))
+    if (c.microStepInStep >= stepLength(c))
     {
         c.microStepInStep = 0;
         c.step++;
@@ -3921,7 +3969,7 @@ void Engine::onMicroStep()
         if (frozen && (frozenChannels & (1u << (&c - channels))))
         {
             c.microStepInStep++;
-            if (c.microStepInStep >= divisionToMicroSteps(c.stepDivision))
+            if (c.microStepInStep >= stepLength(c))
             {
                 c.microStepInStep = 0;
                 c.step++;
