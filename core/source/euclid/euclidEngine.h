@@ -85,9 +85,18 @@ enum class NoteMode : uint8_t
     // tones on the beat) toward the next chord's root, and a chromatic (or a
     // fifth's) approach into it on the step before it changes.
     walkBass,
+    // Modern jazz patterns up the scale (Order turns them round, as above):
+    digital1235, // 1 2 3 5 on each step: C D E G, D E F A...
+    broken3rds,  // up a 3rd, back a step: C E, D F, E G...
+    triadsUp,    // the scale's triads, each a step higher: C E G, D F A...
+    seventhsUp,  // its 7th chords: C E G B, D F A C...
+    upper3579,   // 3 5 7 9 on each step (the chord's upper structure)
+    triadPairs,  // the triads on 1 and 2 in turn, an octave at a time
+    quartalCells, // three notes in 4ths on each step: C F B, D G C...
     count
 };
-// Whether a mode is one of the scale patterns (in 3s-5s, 4ths, 5ths).
+// Whether a mode is one of the scale patterns (in 3s-5s, 4ths, 5ths, the
+// jazz patterns).
 bool isScalePattern(NoteMode m);
 
 // Chords, as scale steps stacked on the note played, so they follow the
@@ -117,6 +126,8 @@ enum class ChordType : uint8_t
     shell,      // 1 3 7
     rootless,   // 3 5 7 9 (the note played is the root left out)
     altered,    // 1 3 b7 #9 b13, in semitones whatever the scale
+    dyad6,      // 1 6
+    dyad10,     // 1 10 (a 3rd an octave up)
     count
 };
 

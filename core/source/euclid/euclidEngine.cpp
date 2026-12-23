@@ -91,6 +91,8 @@ const char* chordTypeName(ChordType t)
         case ChordType::dyad4: return "Dyad 4th";
         case ChordType::dyad9: return "Dyad 9th";
         case ChordType::dyad11: return "Dyad 11th";
+        case ChordType::dyad6: return "Dyad 6th";
+        case ChordType::dyad10: return "Dyad 10th";
         case ChordType::eleventh: return "11th";
         case ChordType::thirteenth: return "13th";
         case ChordType::sixNine: return "6/9";
@@ -359,6 +361,8 @@ uint8_t chordSteps(ChordType t, uint8_t* steps)
     static const uint8_t kDyad4[] = { 0, 3 };
     static const uint8_t kDyad9[] = { 0, 8 };
     static const uint8_t kDyad11[] = { 0, 10 };
+    static const uint8_t kDyad6[] = { 0, 5 };
+    static const uint8_t kDyad10[] = { 0, 9 };
     static const uint8_t kEleventh[] = { 0, 2, 4, 6, 8, 10 };
     static const uint8_t kThirteenth[] = { 0, 2, 4, 6, 8, 12 };
     static const uint8_t kSixNine[] = { 0, 2, 4, 5, 8 };
@@ -380,6 +384,8 @@ uint8_t chordSteps(ChordType t, uint8_t* steps)
         case ChordType::dyad4: src = kDyad4; n = sizeof(kDyad4); break;
         case ChordType::dyad9: src = kDyad9; n = sizeof(kDyad9); break;
         case ChordType::dyad11: src = kDyad11; n = sizeof(kDyad11); break;
+        case ChordType::dyad6: src = kDyad6; n = sizeof(kDyad6); break;
+        case ChordType::dyad10: src = kDyad10; n = sizeof(kDyad10); break;
         case ChordType::eleventh: src = kEleventh; n = sizeof(kEleventh); break;
         case ChordType::thirteenth: src = kThirteenth; n = sizeof(kThirteenth); break;
         case ChordType::sixNine: src = kSixNine; n = sizeof(kSixNine); break;
@@ -618,6 +624,13 @@ const char* noteModeName(NoteMode m)
         case NoteMode::scale5s: return "Scale in 5s";
         case NoteMode::arp4ths: return "Arp 4ths";
         case NoteMode::arp5ths: return "Arp 5ths";
+        case NoteMode::digital1235: return "Digital 1235";
+        case NoteMode::broken3rds: return "Broken 3rds";
+        case NoteMode::triadsUp: return "Triads up";
+        case NoteMode::seventhsUp: return "7ths up";
+        case NoteMode::upper3579: return "3-5-7-9";
+        case NoteMode::triadPairs: return "Triad pairs";
+        case NoteMode::quartalCells: return "Quartal cells";
         case NoteMode::walkBass: return "Walking bass";
         default: return "?";
     }
@@ -644,13 +657,14 @@ const char* laneValueName(LaneKind k, int8_t v)
     if (v < 0 || v >= laneValueCount(k))
         return "-";
     static const char* const modes[] = { "SEQ", "Rand", "Walk", "ScUp", "ScUD", "ArUp", "ArUD",
-                                         "Sc3s", "Sc4s", "Sc5s", "Ar4", "Ar5", "WkBs" };
+                                         "Sc3s", "Sc4s", "Sc5s", "Ar4", "Ar5", "WkBs",
+                                         "1235", "Br3", "Tri", "7ths", "3579", "TrPr", "Qrtl" };
     static_assert(sizeof(modes) / sizeof(modes[0]) == static_cast<size_t>(NoteMode::count),
                   "a short name for every mode");
     static const char* const orders[] = { "Fwd", "Back", "Pong", "Rand" };
     static const char* const chords[] = { "One", "Triad", "7th", "9th", "Sus2", "Sus4",
                                           "Power", "4ths", "Dy3", "Dy4", "Dy9", "Dy11",
-                                          "11th", "13th", "6/9", "Shel", "Rtls", "Alt" };
+                                          "11th", "13th", "6/9", "Shel", "Rtls", "Alt", "Dy6", "Dy10" };
     static_assert(sizeof(chords) / sizeof(chords[0]) == static_cast<size_t>(ChordType::count),
                   "a short name for every chord");
     static const char* const graces[] = { "Up1", "Dn1", "Lead", "Up2", "Dn2", "Up3", "Dn3", "Mord", "Turn", "Flam" };
@@ -1602,15 +1616,56 @@ uint8_t scaleIntervals(const Key& key, uint8_t* intervals)
 // down and up), Pong up and down whichever, Rand anywhere in the run.
 bool isScalePattern(NoteMode m)
 {
-    return m >= NoteMode::scale3s && m < NoteMode::count;
+    return m >= NoteMode::scale3s && m < NoteMode::count && m != NoteMode::walkBass;
 }
 
 namespace
 {
-// A scale pattern as a list over `range` scale steps: its length, and the
-// scale step at each place in it.
-int16_t patternLength(NoteMode m, int16_t range)
+// The jazz patterns that are a cell (scale-step offsets) on each step up.
+struct Cell
 {
+    uint8_t n;
+    int8_t step[4];
+};
+const Cell* cellOf(NoteMode m)
+{
+    static const Cell kDigital = {4, {0, 1, 2, 4}};
+    static const Cell kBroken = {2, {0, 2}};
+    static const Cell kTriads = {3, {0, 2, 4}};
+    static const Cell kSevenths = {4, {0, 2, 4, 6}};
+    static const Cell kUpper = {4, {2, 4, 6, 8}};
+    static const Cell kQuartal = {3, {0, 3, 6}};
+    switch (m)
+    {
+        case NoteMode::digital1235: return &kDigital;
+        case NoteMode::broken3rds: return &kBroken;
+        case NoteMode::triadsUp: return &kTriads;
+        case NoteMode::seventhsUp: return &kSevenths;
+        case NoteMode::upper3579: return &kUpper;
+        case NoteMode::quartalCells: return &kQuartal;
+        default: return nullptr;
+    }
+}
+// Triad pairs: the triads on 1 and 2, alternating, then an octave (len
+// scale steps) up.
+constexpr int8_t kTriadPair[6] = {0, 2, 4, 1, 3, 5};
+
+// A scale pattern as a list over `range` scale steps (len of them an
+// octave): its length, and the scale step at each place in it.
+int16_t patternLength(NoteMode m, int16_t range, int16_t len)
+{
+    if (const Cell* c = cellOf(m))
+    {
+        // A cell on each step, the last one's top note inside the range.
+        const int16_t groups = range - c->step[c->n - 1] > 1 ? static_cast<int16_t>(range - c->step[c->n - 1]) : 1;
+        return static_cast<int16_t>(groups * c->n);
+    }
+    if (m == NoteMode::triadPairs)
+    {
+        const int16_t octave = len > 0 ? len : 7;
+        const int16_t groups = range > 6 ? static_cast<int16_t>((range - 6) / octave + 1) : 1;
+        return static_cast<int16_t>(groups * 6);
+    }
     switch (m)
     {
         case NoteMode::scale3s:
@@ -1628,8 +1683,12 @@ int16_t patternLength(NoteMode m, int16_t range)
     }
 }
 
-int16_t patternDegree(NoteMode m, int16_t i)
+int16_t patternDegree(NoteMode m, int16_t i, int16_t len)
 {
+    if (const Cell* c = cellOf(m))
+        return static_cast<int16_t>(i / c->n + c->step[i % c->n]);
+    if (m == NoteMode::triadPairs)
+        return static_cast<int16_t>((i / 6) * (len > 0 ? len : 7) + kTriadPair[i % 6]);
     switch (m)
     {
         case NoteMode::scale3s: return static_cast<int16_t>(i / 3 + i % 3);
@@ -1727,13 +1786,13 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
     int16_t played = 0;
     if (isScalePattern(c.active.mode))
     {
-        const int16_t n = patternLength(c.active.mode, range);
+        const int16_t n = patternLength(c.active.mode, range, len);
         if (c.seedNote >= 0)
         {
             int best = 0, bestDistance = 1000;
             for (int16_t k = 0; k < n; k++)
             {
-                const int note = noteFor(patternDegree(c.active.mode, k));
+                const int note = noteFor(patternDegree(c.active.mode, k, len));
                 const int dist = note > c.seedNote ? note - c.seedNote : c.seedNote - note;
                 if (dist < bestDistance)
                 {
@@ -1746,7 +1805,7 @@ uint8_t Engine::nextGeneratedNotes(Channel& c, uint8_t* notes)
         }
         if (d < 0 || d >= n)
             d = 0;
-        played = patternDegree(c.active.mode, d);
+        played = patternDegree(c.active.mode, d, len);
         d = advanceRun(c, d, n, false);
     }
     else
@@ -4306,12 +4365,20 @@ uint32_t Engine::repeatLength(int ch) const
         case NoteMode::scale5s:
         case NoteMode::arp4ths:
         case NoteMode::arp5ths:
+        case NoteMode::digital1235:
+        case NoteMode::broken3rds:
+        case NoteMode::triadsUp:
+        case NoteMode::seventhsUp:
+        case NoteMode::upper3579:
+        case NoteMode::triadPairs:
+        case NoteMode::quartalCells:
         {
             if (r.direction == NoteDirection::random)
                 return 0;
             uint8_t intervals[12];
             const uint32_t len = scaleIntervals(keyFor(x, globalActive), intervals);
-            const uint32_t n = static_cast<uint32_t>(patternLength(r.mode, static_cast<int16_t>(len * x.range)));
+            const uint32_t n = static_cast<uint32_t>(
+                patternLength(r.mode, static_cast<int16_t>(len * x.range), static_cast<int16_t>(len)));
             notePeriod = r.direction == NoteDirection::pingPong && n > 1 ? 2 * (n - 1) : n;
             break;
         }
